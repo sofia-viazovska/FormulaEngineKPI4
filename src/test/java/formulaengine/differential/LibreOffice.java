@@ -88,6 +88,7 @@ final class LibreOffice {
         Files.createDirectories(outDir);
         Files.writeString(input, document(scenarios), StandardCharsets.UTF_8);
         Path profile = workDir.resolve("profile");
+        forceEnglishLocale(profile);
         Process process = new ProcessBuilder(executable, "-env:UserInstallation=" + profile.toUri(), "--headless",
                 "--convert-to", "fods", "--outdir", outDir.toString(), input.toString())
                 .redirectErrorStream(true)
@@ -102,6 +103,23 @@ final class LibreOffice {
             throw new IOException("LibreOffice failed, see " + workDir.resolve("soffice.log"));
         }
         return read(output, scenarios);
+    }
+
+    /**
+     * Порівняння має бути однаковим на будь-якій машині, а LibreOffice бере десяткову крапку, імена {@code TRUE}/{@code FALSE}
+     * і розбір умов {@code SUMIF} з локалі системи (в українській це кома). Тому профіль задає локаль en-US явно.
+     */
+    private static void forceEnglishLocale(Path profile) throws IOException {
+        Path user = profile.resolve("user");
+        Files.createDirectories(user);
+        Files.writeString(user.resolve("registrymodifications.xcu"), """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" \
+                xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+                <item oor:path="/org.openoffice.Setup/L10N"><prop oor:name="ooSetupSystemLocale" oor:op="fuse"><value>en-US</value></prop></item>
+                <item oor:path="/org.openoffice.Setup/L10N"><prop oor:name="ooLocale" oor:op="fuse"><value>en-US</value></prop></item>
+                </oor:items>
+                """, StandardCharsets.UTF_8);
     }
 
     private static String document(List<Scenario> scenarios) {

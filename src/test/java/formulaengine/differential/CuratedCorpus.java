@@ -87,6 +87,7 @@ final class CuratedCorpus {
 
     /** Формули, де LibreOffice свідомо дає інший результат, з номерами відхилень у docs/deviations.md. */
     private static final Map<String, String> EXPECTED = Map.ofEntries(
+            Map.entry("=ISERROR(NOSUCH(1))", "DEV-10"),
             Map.entry("=SUM(\"5\";2)", "DEV-40"),
             Map.entry("=MAX(\"3\";2)", "DEV-40"),
             Map.entry("=AND(\"TRUE\";1)", "DEV-41"),
