@@ -119,7 +119,8 @@ class TraceabilityTest {
                 + Files.readString(Path.of("src/test/java/formulaengine/eval/CountingAndAveragingTest.java"))
                 + Files.readString(Path.of("src/test/java/formulaengine/eval/IndexAndMatchTest.java"))
                 + Files.readString(Path.of("src/test/java/formulaengine/eval/TextCaseAndSliceTest.java"))
-                + Files.readString(Path.of("src/test/java/formulaengine/eval/StatisticsAndTextSearchTest.java"));
+                + Files.readString(Path.of("src/test/java/formulaengine/eval/StatisticsAndTextSearchTest.java"))
+                + Files.readString(Path.of("src/test/java/formulaengine/eval/ArrayAndCountingFunctionsTest.java"));
         for (String name : FunctionRegistry.names()) {
             if (name.equals("TRUE") || name.equals("FALSE")) {
                 continue; // константи без аргументів; описані одним рядком

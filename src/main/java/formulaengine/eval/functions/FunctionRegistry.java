@@ -3,7 +3,7 @@ package formulaengine.eval.functions;
 import java.util.Map;
 import java.util.Optional;
 
-/** Таблиця підтримуваних функцій: 36 функцій та TRUE()/FALSE() з підмножини OpenFormula. */
+/** Таблиця підтримуваних функцій: 42 функції та TRUE()/FALSE() з підмножини OpenFormula. */
 public final class FunctionRegistry {
 
     private static final Map<String, Function> STANDARD = Map.ofEntries(
@@ -44,7 +44,13 @@ public final class FunctionRegistry {
             Map.entry("FIND", TextFunctions::find),
             Map.entry("SUBSTITUTE", TextFunctions::substitute),
             Map.entry("TRIM", TextFunctions::trim),
-            Map.entry("EXACT", TextFunctions::exact));
+            Map.entry("EXACT", TextFunctions::exact),
+            Map.entry("SUMPRODUCT", ArrayFunctions::sumproduct),
+            Map.entry("RANK", ArrayFunctions::rank),
+            Map.entry("COUNTA", Aggregates::counta),
+            Map.entry("REPT", TextFunctions::rept),
+            Map.entry("INT", MathFunctions::integer),
+            Map.entry("SQRT", MathFunctions::sqrt));
 
     private FunctionRegistry() {
     }

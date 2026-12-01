@@ -1,11 +1,13 @@
 package formulaengine.eval.functions;
 
 import formulaengine.eval.Arg;
+import formulaengine.eval.Arg.Missing;
 import formulaengine.eval.Arg.RangeArg;
 import formulaengine.eval.Arg.Scalar;
 import formulaengine.eval.EvalContext;
 import formulaengine.parser.Ast;
 import formulaengine.value.Conversions;
+import formulaengine.value.EmptyValue;
 import formulaengine.value.ErrorValue;
 import formulaengine.value.NumberValue;
 import formulaengine.value.Value;
@@ -14,7 +16,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
 
-/** SUM (6.16.61), AVERAGE (6.18.3), MIN (6.18.48), MAX (6.18.45), COUNT (6.13.6), PRODUCT, MEDIAN, LARGE, SMALL. */
+/** SUM (6.16.61), AVERAGE (6.18.3), MIN (6.18.48), MAX (6.18.45), COUNT (6.13.6), COUNTA, PRODUCT, MEDIAN, LARGE, SMALL. */
 final class Aggregates {
 
     private Aggregates() {
@@ -81,8 +83,7 @@ final class Aggregates {
         }
         Arg data = ctx.eval(args.get(0));
         if (!(data instanceof RangeArg range)) {
-            return data instanceof Scalar scalar && scalar.value() instanceof ErrorValue error
-                    ? Results.error(error) : Results.error(ErrorValue.VALUE);
+            return Results.notARange(data);
         }
         NumberSequence sequence = NumberSequence.ofRange(range);
         if (sequence.firstError != null) {
@@ -107,6 +108,26 @@ final class Aggregates {
             return NumberSequence.arityError();
         }
         return Results.number(NumberSequence.collect(ctx, args).numbers.size());
+    }
+
+    /** COUNTA: рахує все, що не порожнє: числа, текст (і порожній), логічні значення й помилки; пропущений аргумент не рахується. */
+    static Arg counta(EvalContext ctx, List<Ast> args) {
+        if (args.isEmpty()) {
+            return Results.WRONG_ARITY;
+        }
+        int[] count = {0};
+        for (Ast ast : args) {
+            switch (ctx.eval(ast)) {
+                case RangeArg range -> range.forEachValue(value -> {
+                    if (!(value instanceof EmptyValue)) {
+                        count[0]++;
+                    }
+                });
+                case Scalar scalar -> count[0]++;
+                case Missing missing -> { }
+            }
+        }
+        return Results.number(count[0]);
     }
 
     private static Arg aggregate(EvalContext ctx, List<Ast> args, Function<NumberSequence, Arg> result) {

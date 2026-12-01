@@ -326,7 +326,7 @@ class FunctionsTest {
         List<String> names = List.of("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "SUMIF", "ABS", "ROUND", "MOD", "IF", "AND",
                 "OR", "ISERROR", "ISBLANK", "LEFT", "LEN", "VLOOKUP", "DATE", "TRUE", "FALSE", "COUNTIF", "AVERAGEIF", "INDEX",
                 "MATCH", "RIGHT", "MID", "UPPER", "LOWER", "PRODUCT", "MEDIAN", "LARGE", "SMALL", "ROUNDUP", "ROUNDDOWN", "FIND",
-                "SUBSTITUTE", "TRIM", "EXACT");
+                "SUBSTITUTE", "TRIM", "EXACT", "SUMPRODUCT", "RANK", "COUNTA", "REPT", "INT", "SQRT");
         assertThat(FunctionRegistry.size()).isEqualTo(names.size());
         names.forEach(name -> assertThat(FunctionRegistry.find(name)).as(name).isPresent());
         assertThat(FunctionRegistry.find("sum")).isEmpty();

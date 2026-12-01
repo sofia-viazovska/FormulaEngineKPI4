@@ -10,8 +10,10 @@ import formulaengine.value.Value;
 import java.util.List;
 import java.util.Locale;
 
-/** LEFT (6.20.12), RIGHT, MID, LEN (6.20.13), UPPER, LOWER, FIND, SUBSTITUTE, TRIM, EXACT. Довжина й позиції рахуються в символах Unicode, а не в байтах. */
+/** LEFT (6.20.12), RIGHT, MID, LEN (6.20.13), UPPER, LOWER, FIND, SUBSTITUTE, TRIM, EXACT, REPT. Довжина й позиції рахуються в символах Unicode, а не в байтах. */
 final class TextFunctions {
+
+    private static final int MAX_TEXT_LENGTH = 32_767;
 
     private TextFunctions() {
     }
@@ -195,6 +197,26 @@ final class TextFunctions {
         }
         return Results.of(new TextValue(String.join(" ", java.util.Arrays.stream(t.value().split(" "))
                 .filter(word -> !word.isEmpty()).toList())));
+    }
+
+    /** REPT(Text; Count): Count копій тексту поспіль; Count округлюється вниз, від'ємний — #VALUE!, результат довший за 32767 символів — #VALUE!. */
+    static Arg rept(EvalContext ctx, List<Ast> args) {
+        if (args.size() != 2) {
+            return Results.WRONG_ARITY;
+        }
+        Value text = Conversions.toText(ctx.scalarOf(args.get(0)));
+        if (!(text instanceof TextValue t)) {
+            return Results.of(text);
+        }
+        Value times = Conversions.toNumber(ctx.scalarOf(args.get(1)));
+        if (!(times instanceof NumberValue n)) {
+            return Results.of(times);
+        }
+        double count = Math.floor(n.value());
+        if (count < 0 || count * t.value().length() > MAX_TEXT_LENGTH) {
+            return Results.error(formulaengine.value.ErrorValue.VALUE);
+        }
+        return Results.of(new TextValue(t.value().repeat((int) count)));
     }
 
     /** EXACT(A; B): чи збігаються два тексти з урахуванням регістру. */

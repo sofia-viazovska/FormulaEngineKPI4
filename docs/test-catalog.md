@@ -67,6 +67,7 @@ G — граничні умови й помилки. Структура опис
 | U-28 | L1 | Матриця негативних сценаріїв «функція × позиція аргумента × клас помилки» за описом кожної функції; нова функція без опису валить тест | `NegativeScenarioMatrixTest` | 6 |
 | U-29 | L1 | COUNTIF, AVERAGEIF, INDEX, MATCH, RIGHT, MID, UPPER, LOWER: дані кожного тесту лежать у тесті | `CountingAndAveragingTest`, `IndexAndMatchTest`, `TextCaseAndSliceTest` | 6 |
 | U-32 | L1 | PRODUCT, MEDIAN, LARGE, SMALL, ROUNDUP, ROUNDDOWN, FIND, SUBSTITUTE, TRIM, EXACT: еталонні приклади й межові випадки (DEV-51, DEV-52); дані кожного тесту лежать у тесті | `StatisticsAndTextSearchTest` | 7 |
+| U-33 | L1 | SUMPRODUCT, RANK, COUNTA, REPT, INT, SQRT: еталонні приклади й межові випадки (DEV-53); дані кожного тесту лежать у тесті | `ArrayAndCountingFunctionsTest` | 7 |
 | U-30 | L1 | Пакет structure окремо від Workbook: зсув посилань при вставці й видаленні, заповнення плиткою, межі сітки, вісь | `StructuralEditsTest` | 6 |
 | U-31 | L1 | Простежуваність: кожне відхилення й кожен рядок каталогу посилаються на існуючі тести; кожна функція має опис, приклад і рядок у корпусі | `TraceabilityTest` | 6 |
 | P-17 | L3 | Метаморфне: порожній запис далеко від даних (розтягує використану область) не змінює значення жодної формули | `EvaluatorProperties` | 6 |

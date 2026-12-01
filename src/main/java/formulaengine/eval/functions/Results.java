@@ -30,4 +30,9 @@ final class Results {
     static Arg error(ErrorValue error) {
         return new Scalar(error);
     }
+
+    /** Аргумент мав бути діапазоном: помилка, що прийшла замість нього, поширюється, усе інше — #VALUE!. */
+    static Arg notARange(Arg arg) {
+        return arg instanceof Scalar scalar && scalar.value() instanceof ErrorValue error ? error(error) : error(ErrorValue.VALUE);
+    }
 }

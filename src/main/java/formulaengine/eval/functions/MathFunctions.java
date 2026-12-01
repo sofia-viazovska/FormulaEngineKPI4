@@ -11,7 +11,7 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.List;
 
-/** ABS (6.16.2), ROUND (6.17.5), ROUNDUP, ROUNDDOWN, MOD (6.16.42). */
+/** ABS (6.16.2), ROUND (6.17.5), ROUNDUP, ROUNDDOWN, INT, SQRT, MOD (6.16.42). */
 final class MathFunctions {
 
     private static final int MAX_DIGITS = 400;
@@ -62,6 +62,27 @@ final class MathFunctions {
         int scale = (int) Math.max(-MAX_DIGITS, Math.min(MAX_DIGITS, digits));
         BigDecimal rounded = BigDecimal.valueOf(number.value()).setScale(scale, mode);
         return Results.number(rounded.doubleValue());
+    }
+
+    /** INT: найближче ціле вниз (до від'ємної нескінченності), тож INT(-1.5) = -2. */
+    static Arg integer(EvalContext ctx, List<Ast> args) {
+        if (args.size() != 1) {
+            return Results.WRONG_ARITY;
+        }
+        Value x = Conversions.toNumber(ctx.scalarOf(args.get(0)));
+        return x instanceof NumberValue n ? Results.number(Math.floor(n.value())) : Results.of(x);
+    }
+
+    /** SQRT: квадратний корінь; від'ємне число — #NUM!. */
+    static Arg sqrt(EvalContext ctx, List<Ast> args) {
+        if (args.size() != 1) {
+            return Results.WRONG_ARITY;
+        }
+        Value x = Conversions.toNumber(ctx.scalarOf(args.get(0)));
+        if (!(x instanceof NumberValue n)) {
+            return Results.of(x);
+        }
+        return Results.number(Math.sqrt(n.value())); // корінь від'ємного числа — NaN, який Results.number робить #NUM!
     }
 
     /** Остача зі знаком дільника. */

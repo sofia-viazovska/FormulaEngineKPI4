@@ -91,7 +91,10 @@ class NegativeScenarioMatrixTest {
             new Spec("ROUNDUP", 1, 2, Kind.NUMBER, Kind.NUMBER), new Spec("ROUNDDOWN", 1, 2, Kind.NUMBER, Kind.NUMBER),
             new Spec("FIND", 2, 3, Kind.TEXT, Kind.TEXT, Kind.NUMBER),
             new Spec("SUBSTITUTE", 3, 4, Kind.TEXT, Kind.TEXT, Kind.TEXT, Kind.NUMBER),
-            new Spec("TRIM", 1, 1, Kind.TEXT), new Spec("EXACT", 2, 2, Kind.TEXT, Kind.TEXT));
+            new Spec("TRIM", 1, 1, Kind.TEXT), new Spec("EXACT", 2, 2, Kind.TEXT, Kind.TEXT),
+            new Spec("SUMPRODUCT", 1, -1, Kind.RANGE), new Spec("RANK", 2, 3, Kind.NUMBER, Kind.RANGE, Kind.NUMBER),
+            new Spec("COUNTA", 1, -1, Kind.ANY), new Spec("REPT", 2, 2, Kind.TEXT, Kind.NUMBER),
+            new Spec("INT", 1, 1, Kind.NUMBER), new Spec("SQRT", 1, 1, Kind.NUMBER));
 
     /** Правильний аргумент кожного роду: з ним усі інші позиції виклику коректні. */
     private static String valid(Kind kind, Spec spec, int position) {
@@ -120,7 +123,9 @@ class NegativeScenarioMatrixTest {
     private static final Map<String, String> ERROR_ARGUMENT_EXCEPTIONS = Map.of(
             "ISERROR/0", "TRUE",
             "ISBLANK/0", "FALSE",
-            "IF/2", "1");
+            "IF/2", "1",
+            "COUNTA/0", "1",
+            "COUNTA/1", "2");
 
     private static String expectedForErrorArgument(Spec spec, int position) {
         return ERROR_ARGUMENT_EXCEPTIONS.getOrDefault(spec.name() + "/" + position, "#DIV/0!");
@@ -257,6 +262,11 @@ class NegativeScenarioMatrixTest {
             Map.entry("FIND(\"x\";\"abc\")", "#VALUE!"),
             Map.entry("FIND(\"a\";\"abc\";0)", "#VALUE!"),
             Map.entry("SUBSTITUTE(\"abc\";\"b\";\"x\";0)", "#VALUE!"),
+            Map.entry("SQRT(-1)", "#NUM!"),
+            Map.entry("RANK(99;[.A1:.A3])", "#N/A"),
+            Map.entry("REPT(\"a\";-1)", "#VALUE!"),
+            Map.entry("COUNTA([.G1:.G3])", "0"),
+            Map.entry("SUMPRODUCT([.G1:.G3];[.A1:.A3])", "0"),
             Map.entry("NOSUCH(1)", "#NAME?"),
             Map.entry("[$Missing.A1]", "#REF!"));
 
@@ -291,6 +301,9 @@ class NegativeScenarioMatrixTest {
             Map.entry("MEDIAN([.E1:.E3])", "#DIV/0!"),
             Map.entry("LARGE([.E1:.E3];1)", "#DIV/0!"),
             Map.entry("SMALL([.E1:.E3];1)", "#DIV/0!"),
+            Map.entry("SUMPRODUCT([.E1:.E3];[.A1:.A3])", "#DIV/0!"),
+            Map.entry("RANK(1;[.E1:.E3])", "#DIV/0!"),
+            Map.entry("COUNTA([.E1:.E3])", "1"),
             Map.entry("ISERROR([.E1])", "TRUE"));
 
     static Stream<Arguments> errorInRange() {
