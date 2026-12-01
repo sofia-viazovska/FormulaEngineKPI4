@@ -1,5 +1,6 @@
 package formulaengine.workbook;
 
+/** Слухач змін книги: отримує {@link ChangeSet} після коміту мутації. */
 @FunctionalInterface
 public interface ChangeListener {
 

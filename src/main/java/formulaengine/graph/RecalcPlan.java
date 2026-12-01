@@ -1,5 +1,6 @@
 package formulaengine.graph;
 
+import formulaengine.ref.CellRef;
 import java.util.List;
 
 /**
@@ -12,6 +13,6 @@ public record RecalcPlan(List<Step> steps) {
         steps = List.copyOf(steps);
     }
 
-    public record Step(CellKey cell, boolean cyclic) {
+    public record Step(CellRef cell, boolean cyclic) {
     }
 }

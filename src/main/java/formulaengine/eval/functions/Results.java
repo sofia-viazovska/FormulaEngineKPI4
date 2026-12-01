@@ -20,7 +20,7 @@ final class Results {
     }
 
     static Scalar number(double value) {
-        return Double.isNaN(value) || Double.isInfinite(value) ? new Scalar(ErrorValue.NUM) : new Scalar(new NumberValue(value));
+        return Double.isFinite(value) ? new Scalar(new NumberValue(value)) : new Scalar(ErrorValue.NUM);
     }
 
     static Scalar logical(boolean value) {

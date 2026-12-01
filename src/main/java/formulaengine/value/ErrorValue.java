@@ -2,6 +2,7 @@ package formulaengine.value;
 
 import java.util.Objects;
 
+/** Значення-помилка клітинки (#DIV/0!, #VALUE!, #REF!, #NAME?, #NUM!, #N/A). */
 public record ErrorValue(ErrorCode code) implements Value {
 
     public static final ErrorValue DIV0 = new ErrorValue(ErrorCode.DIV0);

@@ -47,11 +47,8 @@ final class EvalTestSupport {
         return show(value(formula, book));
     }
 
+    /** Формула без посилань на дані: обчислюється на порожній книзі. */
     static String eval(String formula) {
-        return eval(formula, MapBook.standard());
-    }
-
-    static String eval(String formula, String origin) {
-        return show(value(formula, MapBook.standard(), origin));
+        return eval(formula, new MapBook());
     }
 }

@@ -7,7 +7,6 @@ import formulaengine.eval.EvalContext;
 import formulaengine.parser.Ast;
 import formulaengine.value.Comparison;
 import formulaengine.value.Conversions;
-import formulaengine.value.EmptyValue;
 import formulaengine.value.ErrorValue;
 import formulaengine.value.LogicalValue;
 import formulaengine.value.NumberValue;
@@ -16,6 +15,11 @@ import java.util.List;
 import java.util.OptionalInt;
 
 /**
+ * INDEX і MATCH доповнюють VLOOKUP. INDEX(Range; Row [; Column]) повертає клітинку діапазону;
+ * для діапазону з одного рядка єдиний індекс — номер колонки. MATCH(Key; Range [; Type]) шукає ключ в одновимірному
+ * діапазоні: 1 (за замовчуванням) — останнє значення не більше за ключ у зростаючому ряді, 0 — перший збіг, -1 — останнє
+ * значення не менше за ключ у спадному ряді. Порівнюються лише значення одного типу, як у VLOOKUP.
+ *
  * VLOOKUP(Key; Table; Column [; Sorted]) (6.14.12). Сортований пошук (за замовчуванням) бере останній рядок,
  * перший стовпець якого не перевищує ключ, і зупиняється на першому більшому. Точний бере перший збіг зверху.
  * Порівнюються лише значення одного типу: текст проти числа в даних — не збіг.
@@ -56,44 +60,129 @@ final class Lookup {
             }
             sorted = l.value();
         }
-        int row = sorted ? findSorted(table, key) : findExact(table, key);
-        if (row < 0) {
+        OptionalInt row = sorted ? findSorted(table, key) : findExact(table, key);
+        if (row.isEmpty()) {
             return Results.error(ErrorValue.NA);
         }
-        return Results.of(table.valueAt(table.address().topLeft().column() + (int) column - 1, row));
+        return Results.of(table.valueAt(table.address().topLeft().column() + (int) column - 1, row.getAsInt()));
+    }
+
+    static Arg index(EvalContext ctx, List<Ast> args) {
+        if (args.size() < 2 || args.size() > 3) {
+            return Results.WRONG_ARITY;
+        }
+        Arg first = ctx.eval(args.get(0));
+        if (!(first instanceof RangeArg range)) {
+            return rangeError(first);
+        }
+        Value rowValue = Conversions.toNumber(ctx.scalarOf(args.get(1)));
+        if (!(rowValue instanceof NumberValue rowNumber)) {
+            return Results.of(rowValue);
+        }
+        double row = Math.floor(rowNumber.value());
+        double column = 1;
+        if (args.size() == 3) {
+            Value columnValue = Conversions.toNumber(ctx.scalarOf(args.get(2)));
+            if (!(columnValue instanceof NumberValue columnNumber)) {
+                return Results.of(columnValue);
+            }
+            column = Math.floor(columnNumber.value());
+        } else if (range.height() == 1) {
+            column = row;
+            row = 1;
+        } else if (range.width() > 1) {
+            // без стовпця у двовимірному діапазоні результат — ціла стрічка, тобто масив, якого ми не підтримуємо
+            return Results.error(ErrorValue.VALUE);
+        }
+        if (row < 1 || column < 1) {
+            return Results.error(ErrorValue.VALUE);
+        }
+        if (row > range.height() || column > range.width()) {
+            return Results.error(ErrorValue.REF);
+        }
+        return Results.of(range.valueAt(range.address().topLeft().column() + (int) column - 1,
+                range.address().topLeft().row() + (int) row - 1));
+    }
+
+    static Arg match(EvalContext ctx, List<Ast> args) {
+        if (args.size() < 2 || args.size() > 3) {
+            return Results.WRONG_ARITY;
+        }
+        Value key = ctx.scalarOf(args.get(0));
+        if (key instanceof ErrorValue e) {
+            return Results.error(e);
+        }
+        Arg second = ctx.eval(args.get(1));
+        if (!(second instanceof RangeArg range)) {
+            return rangeError(second);
+        }
+        int direction = 1;
+        if (args.size() == 3) {
+            Value typeValue = Conversions.toNumber(ctx.scalarOf(args.get(2)));
+            if (!(typeValue instanceof NumberValue typeNumber)) {
+                return Results.of(typeValue);
+            }
+            direction = (int) Math.signum(typeNumber.value());
+        }
+        if (range.width() > 1 && range.height() > 1) {
+            return Results.error(ErrorValue.NA);
+        }
+        boolean vertical = range.width() == 1;
+        int length = vertical ? Math.min(range.height(), range.extent().row() - range.address().topLeft().row() + 1)
+                : Math.min(range.width(), range.extent().column() - range.address().topLeft().column() + 1);
+        int found = 0;
+        for (int position = 1; position <= length; position++) {
+            Value cell = range.valueAt(range.address().topLeft().column() + (vertical ? 0 : position - 1),
+                    range.address().topLeft().row() + (vertical ? position - 1 : 0));
+            OptionalInt c = Comparison.compareSameType(cell, key);
+            if (c.isEmpty()) {
+                continue;
+            }
+            if (direction == 0) {
+                if (c.getAsInt() == 0) {
+                    return Results.number(position);
+                }
+            } else if (c.getAsInt() * direction > 0) {
+                break; // ряд пішов у бік, де значення вже «перевищують» ключ
+            } else {
+                found = position;
+            }
+        }
+        return found == 0 ? Results.error(ErrorValue.NA) : Results.number(found);
+    }
+
+    /** Аргумент мав бути діапазоном: помилка зі скаляра проходить далі, інше — {@code #VALUE!}. */
+    private static Arg rangeError(Arg arg) {
+        return arg instanceof Scalar s && s.value() instanceof ErrorValue e ? Results.error(e) : Results.error(ErrorValue.VALUE);
     }
 
     private static int lastRow(RangeArg table) {
         return Math.min(table.address().bottomRight().row(), table.extent().row());
     }
 
-    private static int findExact(RangeArg table, Value key) {
+    private static OptionalInt findExact(RangeArg table, Value key) {
         int column = table.address().topLeft().column();
         for (int row = table.address().topLeft().row(); row <= lastRow(table); row++) {
             OptionalInt c = Comparison.compareSameType(key, table.valueAt(column, row));
             if (c.isPresent() && c.getAsInt() == 0) {
-                return row;
+                return OptionalInt.of(row);
             }
         }
-        return -1;
+        return OptionalInt.empty();
     }
 
-    private static int findSorted(RangeArg table, Value key) {
+    private static OptionalInt findSorted(RangeArg table, Value key) {
         int column = table.address().topLeft().column();
-        int found = -1;
+        OptionalInt found = OptionalInt.empty();
         for (int row = table.address().topLeft().row(); row <= lastRow(table); row++) {
-            Value cell = table.valueAt(column, row);
-            if (cell instanceof EmptyValue || cell instanceof ErrorValue) {
-                continue;
-            }
-            OptionalInt c = Comparison.compareSameType(cell, key);
+            OptionalInt c = Comparison.compareSameType(table.valueAt(column, row), key);
             if (c.isEmpty()) {
                 continue;
             }
             if (c.getAsInt() > 0) {
                 break;
             }
-            found = row;
+            found = OptionalInt.of(row);
         }
         return found;
     }

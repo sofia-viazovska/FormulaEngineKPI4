@@ -2,10 +2,10 @@ package formulaengine.parser;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.List;
 import formulaengine.parser.Ast.BinaryOp;
 import formulaengine.parser.Ast.Part;
 import formulaengine.parser.Ast.UnaryOp;
+import java.util.List;
 
 /** Короткі конструктори дерев і допоміжні виклики для тестів парсера. */
 final class ParserTestSupport {

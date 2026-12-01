@@ -1,10 +1,10 @@
 package formulaengine.parser;
 
+import formulaengine.parser.Token.Kind;
+import formulaengine.value.NumberText;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import formulaengine.parser.Token.Kind;
-import formulaengine.value.NumberText;
 
 /** Розбиває текст формули на лексеми (розділ 5). Помилки — через {@link SyntaxError}. */
 final class Lexer {

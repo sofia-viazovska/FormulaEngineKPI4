@@ -6,9 +6,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import formulaengine.eval.CellReader;
 import formulaengine.eval.Evaluator;
 import formulaengine.eval.FormulaEvaluator;
-import formulaengine.graph.CellKey;
 import formulaengine.parser.Ast;
 import formulaengine.ref.CellAddress;
+import formulaengine.ref.CellRef;
 import formulaengine.value.EmptyValue;
 import formulaengine.value.ErrorCode;
 import formulaengine.value.ErrorValue;
@@ -18,6 +18,7 @@ import formulaengine.value.TextValue;
 import formulaengine.value.Value;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -35,6 +36,11 @@ class WorkbookTest {
         s = book.addSheet("S");
     }
 
+    @AfterEach
+    void valuesMatchRecalculationFromScratch() {
+        FromScratch.assertMatches(book);
+    }
+
     private static NumberValue num(double v) {
         return new NumberValue(v);
     }
@@ -43,8 +49,8 @@ class WorkbookTest {
         return new ErrorValue(code);
     }
 
-    private static CellKey key(String sheet, String a1) {
-        return new CellKey(sheet, CellAddress.of(a1));
+    private static CellRef key(String sheet, String a1) {
+        return new CellRef(sheet, CellAddress.of(a1));
     }
 
     // ---- введення
@@ -71,13 +77,26 @@ class WorkbookTest {
     }
 
     @Test
-    void cellViewShowsInputValueAndFormulaFlag() {
+    void aPlainValueIsShownWithItsInputKeptVerbatimAndNoFormulaFlag() {
         s.setCell("A1", "  5 ");
-        assertThat(s.setCell("A2", "=A1").isAccepted()).as("простий запис A1 у формулі не дозволений").isFalse();
-        s.setCell("A3", "=[.A1]*2");
         assertThat(s.getCell("A1")).isEqualTo(new CellView("  5 ", num(5), false));
+    }
+
+    @Test
+    void aFormulaIsShownWithItsValueAndTheFormulaFlag() {
+        s.setCell("A1", "5");
+        s.setCell("A3", "=[.A1]*2");
         assertThat(s.getCell("A3")).isEqualTo(new CellView("=[.A1]*2", num(10), true));
+    }
+
+    @Test
+    void anUntouchedCellIsEmptyWithoutAFormulaFlag() {
         assertThat(s.getCell("Z9")).isEqualTo(new CellView("", EmptyValue.INSTANCE, false));
+    }
+
+    @Test
+    void aBareA1ReferenceIsNotAFormulaOfThisDialectAndIsRejected() {
+        assertThat(s.setCell("A2", "=A1").isAccepted()).isFalse();
     }
 
     @Test
@@ -93,20 +112,45 @@ class WorkbookTest {
         assertThat(s.getCell("B1").formula()).isFalse();
     }
 
-    @Test
-    void aSyntaxErrorRejectsTheInputAndChangesNothing() {
+    private SetCellResult rejectBrokenFormulaInB1() {
         s.setCell("A1", "5");
         s.setCell("B1", "=[.A1]*2");
-        List<ChangeSet> events = new ArrayList<>();
-        book.subscribe(events::add);
-        SetCellResult result = s.setCell("B1", "=[.A1]*");
+        return s.setCell("B1", "=[.A1]*");
+    }
+
+    @Test
+    void aSyntaxErrorIsReportedAsARejectionWithAMessage() {
+        SetCellResult result = rejectBrokenFormulaInB1();
         assertThat(result).isInstanceOf(SetCellResult.Rejected.class);
-        assertThat(((SetCellResult.Rejected) result).error().message()).isNotBlank();
         assertThat(result.isAccepted()).isFalse();
+        assertThat(Results.rejected(result).error().message()).isNotBlank();
+    }
+
+    @Test
+    void aRejectedInputLeavesTheCellAsItWas() {
+        rejectBrokenFormulaInB1();
         assertThat(s.getCell("B1")).isEqualTo(new CellView("=[.A1]*2", num(10), true));
+    }
+
+    @Test
+    void aRejectedInputKeepsTheOldDependenciesWorking() {
+        rejectBrokenFormulaInB1();
         s.setCell("A1", "6");
-        assertThat(s.getValue("B1")).as("залежність збережена").isEqualTo(num(12));
-        assertThat(events).hasSize(1);
+        assertThat(s.getValue("B1")).isEqualTo(num(12));
+    }
+
+    @Test
+    void aRejectedInputIsNotReportedToListeners() {
+        List<ChangeSet> events = new ArrayList<>();
+        s.setCell("A1", "5");
+        s.setCell("B1", "=[.A1]*2");
+        book.subscribe(events::add);
+        s.setCell("B1", "=[.A1]*");
+        assertThat(events).isEmpty();
+    }
+
+    @Test
+    void aRejectedInputIntoAnEmptyCellLeavesItEmpty() {
         assertThat(s.setCell("C1", "=)").isAccepted()).isFalse();
         assertThat(s.getCell("C1").input()).isEmpty();
     }
@@ -175,6 +219,21 @@ class WorkbookTest {
         assertThat(s.getValue("E1")).isEqualTo(num(50));
         s.setCell("C3", "300");
         assertThat(s.getValue("E1")).as("C3 лежить за написаним діапазоном сум, але реально читається").isEqualTo(num(320));
+    }
+
+    @Test
+    void sheetNamesAreCaseSensitiveSoAnotherSpellingIsABrokenReference() {
+        book.addSheet("Data").setCell("A1", "5");
+        s.setCell("B1", "=[$data.A1]");
+        assertThat(s.getValue("B1")).isEqualTo(error(ErrorCode.REF));
+    }
+
+    @Test
+    void twoSheetNamesThatDifferOnlyInCaseAreDifferentSheets() {
+        book.addSheet("Data");
+        assertThat(book.hasSheet("data")).isFalse();
+        book.addSheet("data");
+        assertThat(book.sheetNames()).containsExactly("S", "Data", "data");
     }
 
     @Test
@@ -298,7 +357,7 @@ class WorkbookTest {
         s.setCell("C1", "=[.B1]+[.A1]");
         s.setCell("D1", "=[.C1]+[.B1]");
         s.setCell("X1", "=[.Y1]");
-        List<CellKey> trace = new ArrayList<>();
+        List<CellRef> trace = new ArrayList<>();
         book.setTrace((cell, circular) -> trace.add(cell));
         s.setCell("A1", "5");
         assertThat(trace).containsExactly(key("S", "B1"), key("S", "C1"), key("S", "D1"));
@@ -380,7 +439,7 @@ class WorkbookTest {
     @Test
     void forcedFormulasAreRecalculatedOnEveryMutation() {
         s.setCell("A1", "==1+1");
-        List<CellKey> trace = new ArrayList<>();
+        List<CellRef> trace = new ArrayList<>();
         book.setTrace((cell, circular) -> trace.add(cell));
         s.setCell("Z9", "1");
         assertThat(trace).containsExactly(key("S", "A1"));
@@ -437,7 +496,7 @@ class WorkbookTest {
         assertThatThrownBy(() -> sheet.setCell("B1", "=ABS([.A1])")).isInstanceOf(IllegalStateException.class);
         assertThat(sheet.getCell("B1")).isEqualTo(new CellView("", EmptyValue.INSTANCE, false));
         evaluator.failing = false;
-        List<CellKey> trace = new ArrayList<>();
+        List<CellRef> trace = new ArrayList<>();
         b.setTrace((cell, circular) -> trace.add(cell));
         sheet.setCell("A1", "2");
         assertThat(trace).as("ніхто не залежить від A1: граф теж відкотився").isEmpty();
@@ -456,7 +515,7 @@ class WorkbookTest {
         assertThat(sheet.getCell("B1")).isEqualTo(new CellView("==[.A1]+1", num(2), true));
         sheet.setCell("A1", "10");
         assertThat(sheet.getValue("B1")).isEqualTo(num(11));
-        List<CellKey> trace = new ArrayList<>();
+        List<CellRef> trace = new ArrayList<>();
         b.setTrace((cell, circular) -> trace.add(cell));
         sheet.setCell("Z1", "5");
         assertThat(trace).as("залишився лише маркер ==, залежності від Z1 немає").containsExactly(key("S", "B1"));
@@ -536,5 +595,67 @@ class WorkbookTest {
         sheet.setCell("A1", "=ABS(1)");
         assertThat(spy.reader.extent(null)).isEqualTo(CellAddress.of("D7"));
         assertThat(sheet.getValue("B2")).isEqualTo(num(1));
+    }
+
+    @Test
+    void sumIfNotEqualCriterionMatchesEmptyCellsOutsideTheUsedArea() {
+        s.setCell("B1", "10");
+        s.setCell("B2", "20");
+        s.setCell("B3", "30");
+        s.setCell("D1", "=SUMIF([.Z1:.Z3];\"<>1\";[.B1:.B3])");
+        assertThat(s.getValue("D1")).isEqualTo(num(60));
+    }
+
+    @Test
+    void writingAnUnrelatedCellDoesNotChangeASumIfThatDoesNotReadIt() {
+        s.setCell("B1", "10");
+        s.setCell("B2", "20");
+        s.setCell("B3", "30");
+        s.setCell("D1", "=SUMIF([.Z1:.Z3];\"<>1\";[.B1:.B3])");
+        s.setCell("Z100", "x");
+        assertThat(s.getValue("D1")).isEqualTo(num(60));
+    }
+
+    @Test
+    void sumIfFollowsTheReshapedSumAreaWhenTheCriteriaRangeComesFromAnExpression() {
+        for (int row = 1; row <= 3; row++) {
+            s.setCell("A" + row, "1");
+            s.setCell("C" + row, String.valueOf(row * 10));
+        }
+        s.setCell("E1", "=SUMIF(IF(TRUE();[.A1:.A3];[.A1:.A3]);1;[.C1])");
+        assertThat(s.getValue("E1")).isEqualTo(num(60));
+        s.setCell("C3", "300");
+        assertThat(s.getValue("E1")).isEqualTo(num(330));
+    }
+
+    @Test
+    void sumIfSumsOnlyNumbersAmongEmptyMatchesAndStillReportsAnOverflowingSumArea() {
+        s.setCell("B1", "5");
+        s.setCell("D1", "=SUMIF([.Z1:.Z3];\"<>1\";[.XFD1048575])");
+        assertThat(s.getValue("D1")).isEqualTo(new ErrorValue(ErrorCode.REF));
+        s.setCell("D2", "=SUMIF([.Y1:.Z2];\"<>1\";[.B1])");
+        assertThat(s.getValue("D2")).isEqualTo(num(5));
+    }
+
+    @Test
+    void usedAreaShrinksBackAfterAnOverwrittenCellIsCleared() {
+        List<Integer> seenRows = new ArrayList<>();
+        Workbook probe = new Workbook((ast, origin, cells) -> {
+            seenRows.add(cells.extent(null).row());
+            return new NumberValue(0);
+        });
+        Sheet sheet = probe.addSheet("S");
+        sheet.setCell("A5", "1");
+        sheet.setCell("A5", "2");
+        sheet.setCell("A5", "");
+        sheet.setCell("B1", "=1");
+        assertThat(seenRows).containsExactly(1);
+    }
+
+    @Test
+    void clearingACellThatIsAlreadyEmptyDoesNothingAndDoesNotFail() {
+        assertThat(s.setCell("Z9", "").isAccepted()).isTrue();
+        assertThat(s.cells()).isEmpty();
+        assertThat(book.canUndo()).isFalse();
     }
 }

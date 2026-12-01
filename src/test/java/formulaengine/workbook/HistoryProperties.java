@@ -2,8 +2,8 @@ package formulaengine.workbook;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import formulaengine.graph.CellKey;
 import formulaengine.ref.CellAddress;
+import formulaengine.ref.CellRef;
 import formulaengine.ref.RangeAddress;
 import formulaengine.value.Value;
 import java.util.ArrayList;
@@ -41,6 +41,11 @@ class HistoryProperties {
 
     @Provide
     Arbitrary<List<Described>> scenarios() {
+        return operation().list().ofMinSize(1).ofMaxSize(25);
+    }
+
+    /** Одна випадкова операція над книгою; з неї складаються сценарії тут і в {@link VersionProperties}. */
+    static Arbitrary<Described> operation() {
         Arbitrary<String> sheet = Arbitraries.of("S1", "S1", "S2");
         Arbitrary<String> address = Arbitraries.of("A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3", "D4");
         Arbitrary<Integer> index = Arbitraries.integers().between(1, 5);
@@ -75,44 +80,56 @@ class HistoryProperties {
                 book -> book.sheet(s).insertRows(1_048_577, 1)));
         return Arbitraries.frequencyOf(
                 Tuple.of(10, write), Tuple.of(2, insertRows), Tuple.of(2, deleteRows), Tuple.of(2, insertColumns),
-                Tuple.of(2, deleteColumns), Tuple.of(3, fill), Tuple.of(2, group), Tuple.of(1, oversize))
-                .list().ofMinSize(1).ofMaxSize(25);
+                Tuple.of(2, deleteColumns), Tuple.of(3, fill), Tuple.of(2, group), Tuple.of(1, oversize));
     }
 
-    private static Workbook newBook() {
+    private static final java.util.regex.Pattern WHOLE_LINE =
+            java.util.regex.Pattern.compile("\\[\\.(\\$?\\d+:\\.\\$?\\d+|\\$?[A-Z]+:\\.\\$?[A-Z]+)\\]");
+
+    static Workbook newBook() {
         Workbook book = new Workbook();
         SHEETS.forEach(book::addSheet);
         return book;
     }
 
     /** Вміст і значення всіх непорожніх клітинок усіх аркушів. */
-    private static Map<CellKey, CellView> snapshot(Workbook book) {
-        Map<CellKey, CellView> state = new LinkedHashMap<>();
+    static Map<CellRef, CellView> snapshot(Workbook book) {
+        Map<CellRef, CellView> state = new LinkedHashMap<>();
         for (String sheet : SHEETS) {
-            book.cells(sheet).forEach((address, view) -> state.put(new CellKey(sheet, address), view));
+            book.cells(sheet).forEach((address, view) -> state.put(new CellRef(sheet, address), view));
         }
         return state;
     }
 
-    private static void assertMatchesFromScratch(Workbook book, String context) {
+    static void assertMatchesFromScratch(Workbook book, String context) {
         NaiveBook oracle = new NaiveBook();
         SHEETS.forEach(oracle::addSheet);
-        Map<CellKey, CellView> state = snapshot(book);
+        Map<CellRef, CellView> state = snapshot(book);
         state.forEach((key, view) -> assertThat(oracle.set(key.sheet(), key.address().toString(), view.input()))
                 .as("вміст %s має розбиратись: %s", key, view.input()).isTrue());
-        Map<CellKey, Value> expected = oracle.compute();
+        Map<CellRef, Value> expected = oracle.compute();
         assertThat(state.keySet()).as("непорожні клітинки після %s", context).isEqualTo(expected.keySet());
         state.forEach((key, view) -> assertThat(view.value()).as("%s після %s", key, context).isEqualTo(expected.get(key)));
+    }
+
+    private static boolean usesSumShape(String input) {
+        return input.contains("SUMIF") || input.contains("AVERAGEIF");
+    }
+
+    /** INDEX і MATCH повертають позицію чи беруть клітинку за позицією; COUNTIF з умовою на порожнє рахує порожні клітинки. */
+    private static boolean dependsOnPositionOrBlanks(String input) {
+        return input.contains("INDEX") || input.contains("MATCH")
+                || input.contains("COUNTIF") && (input.contains("\"<>") || input.contains("\"\"") || input.contains("\"=\""));
     }
 
     @Property(tries = 1000)
     void valuesMatchRecalculationFromScratchAndUndoRedoRestoreEveryState(@ForAll("scenarios") List<Described> scenario) {
         Workbook book = newBook();
-        List<Map<CellKey, CellView>> states = new ArrayList<>();
+        List<Map<CellRef, CellView>> states = new ArrayList<>();
         states.add(snapshot(book));
         for (Described op : scenario) {
             int steps = book.history().size();
-            Map<CellKey, CellView> before = snapshot(book);
+            Map<CellRef, CellView> before = snapshot(book);
             try {
                 op.step().apply(book);
             } catch (IllegalArgumentException rejected) {
@@ -150,16 +167,16 @@ class HistoryProperties {
         Workbook book = newBook();
         int effective = 0;
         for (Described op : scenario) {
-            Map<CellKey, CellView> before = snapshot(book);
+            Map<CellRef, CellView> before = snapshot(book);
             try {
                 op.step().apply(book);
             } catch (IllegalArgumentException ignored) {
                 continue;
             }
-            Map<CellKey, CellView> after = snapshot(book);
-            Map<CellKey, String> inputsBefore = new LinkedHashMap<>();
+            Map<CellRef, CellView> after = snapshot(book);
+            Map<CellRef, String> inputsBefore = new LinkedHashMap<>();
             before.forEach((k, v) -> inputsBefore.put(k, v.input()));
-            Map<CellKey, String> inputsAfter = new LinkedHashMap<>();
+            Map<CellRef, String> inputsAfter = new LinkedHashMap<>();
             after.forEach((k, v) -> inputsAfter.put(k, v.input()));
             if (!inputsBefore.equals(inputsAfter)) {
                 effective++;
@@ -187,18 +204,26 @@ class HistoryProperties {
                 // відхилена операція не змінює книгу
             }
         }
-        Map<CellKey, CellView> before = snapshot(book);
-        // Виняток із відношення (DEV-23): область сум SUMIF має форму першого аргумента, якого вставка в іншому
-        // аркуші не розтягує, тож розтягнуту третю область формула вже не «бачить» так само.
-        net.jqwik.api.Assume.that(before.values().stream().noneMatch(view -> view.input().contains("SUMIF")));
+        Map<CellRef, CellView> before = snapshot(book);
+        // Виняток із відношення (DEV-23): область сум SUMIF має форму першого аргумента. Коли діапазони лежать на різних
+        // аркушах, вставка розтягує лише один з них, тож розтягнуту область формула вже не «бачить» так само.
+        net.jqwik.api.Assume.that(before.values().stream().noneMatch(
+                view -> usesSumShape(view.input()) && view.input().contains("[$")));
+        // Те саме для цілої стрічки чи колонки як першого аргумента: її початок (колонка A чи рядок 1) лишається на місці,
+        // а область сум зсувається разом із вставкою, тож пари «умова — сума» розходяться (DEV-31).
+        net.jqwik.api.Assume.that(before.values().stream().noneMatch(
+                view -> usesSumShape(view.input()) && WHOLE_LINE.matcher(view.input()).find()));
+        // Функції, чий результат — позиція в діапазоні або кількість порожніх клітинок, вставка порожніх рядків змінює
+        // за означенням (DEV-50).
+        net.jqwik.api.Assume.that(before.values().stream().noneMatch(view -> dependsOnPositionOrBlanks(view.input())));
         Sheet target = book.sheet("S1");
         if (rows) {
             target.insertRows(at, count);
         } else {
             target.insertColumns(at, count);
         }
-        Map<CellKey, CellView> after = snapshot(book);
-        Map<CellKey, formulaengine.value.Value> expected = new LinkedHashMap<>();
+        Map<CellRef, CellView> after = snapshot(book);
+        Map<CellRef, formulaengine.value.Value> expected = new LinkedHashMap<>();
         before.forEach((key, view) -> {
             CellAddress address = key.address();
             if (key.sheet().equals("S1")) {
@@ -206,9 +231,9 @@ class HistoryProperties {
                 int row = address.row() + (rows && address.row() >= at ? count : 0);
                 address = new CellAddress(column, row);
             }
-            expected.put(new CellKey(key.sheet(), address), view.value());
+            expected.put(new CellRef(key.sheet(), address), view.value());
         });
-        Map<CellKey, formulaengine.value.Value> actual = new LinkedHashMap<>();
+        Map<CellRef, formulaengine.value.Value> actual = new LinkedHashMap<>();
         after.forEach((key, view) -> actual.put(key, view.value()));
         assertThat(actual).isEqualTo(expected);
     }

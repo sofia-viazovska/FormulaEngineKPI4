@@ -1,11 +1,11 @@
 package formulaengine.parser;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static formulaengine.parser.ParserTestSupport.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
+import formulaengine.parser.Ast.BinaryOp;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import formulaengine.parser.Ast.BinaryOp;
 
 class FormulaPrinterTest {
 
@@ -72,8 +72,8 @@ class FormulaPrinterTest {
 
     @org.junit.jupiter.api.Test
     void printsIntroAccordingToTheForceFlag() {
-        assertThat(PARSER.print((ParseResult.Success) PARSER.parse("1+2"))).isEqualTo("=1+2");
-        assertThat(PARSER.print((ParseResult.Success) PARSER.parse("==1+2"))).isEqualTo("==1+2");
+        assertThat(PARSER.print(((ParseResult.Success) PARSER.parse("1+2")).formula())).isEqualTo("=1+2");
+        assertThat(PARSER.print(((ParseResult.Success) PARSER.parse("==1+2")).formula())).isEqualTo("==1+2");
     }
 
     @org.junit.jupiter.api.Test

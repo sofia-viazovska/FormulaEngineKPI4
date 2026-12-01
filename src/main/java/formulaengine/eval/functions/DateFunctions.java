@@ -34,19 +34,13 @@ final class DateFunctions {
             if (!(v instanceof NumberValue n)) {
                 return Results.of(v);
             }
-            if (Math.abs(n.value()) > 1e12) {
-                return Results.error(ErrorValue.NUM);
-            }
             parts[i] = (long) n.value(); // відкидання дробової частини
         }
         try {
-            long totalMonths = parts[0] * 12 + (parts[1] - 1);
-            long year = Math.floorDiv(totalMonths, 12L);
+            long totalMonths = Math.addExact(Math.multiplyExact(parts[0], 12L), parts[1] - 1);
+            int year = Math.toIntExact(Math.floorDiv(totalMonths, 12L));
             int month = (int) Math.floorMod(totalMonths, 12L) + 1;
-            if (year < 1 || year > 9999) {
-                return Results.error(ErrorValue.NUM);
-            }
-            LocalDate date = LocalDate.of((int) year, month, 1).plusDays(parts[2] - 1);
+            LocalDate date = LocalDate.of(year, month, 1).plusDays(parts[2] - 1);
             if (date.getYear() < 1 || date.getYear() > 9999) {
                 return Results.error(ErrorValue.NUM);
             }

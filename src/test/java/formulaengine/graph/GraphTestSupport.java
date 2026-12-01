@@ -3,6 +3,7 @@ package formulaengine.graph;
 import formulaengine.parser.OpenFormulaParser;
 import formulaengine.parser.ParseResult;
 import formulaengine.ref.CellAddress;
+import formulaengine.ref.CellRef;
 import formulaengine.ref.RangeAddress;
 import java.util.List;
 
@@ -11,11 +12,11 @@ final class GraphTestSupport {
     private GraphTestSupport() {
     }
 
-    static CellKey key(String sheet, String a1) {
-        return new CellKey(sheet, CellAddress.of(a1));
+    static CellRef key(String sheet, String a1) {
+        return new CellRef(sheet, CellAddress.of(a1));
     }
 
-    static CellKey key(String a1) {
+    static CellRef key(String a1) {
         return key("S", a1);
     }
 
@@ -32,11 +33,11 @@ final class GraphTestSupport {
         return DependencyExtractor.extract(((ParseResult.Success) parsed).ast(), "S");
     }
 
-    static List<CellKey> order(RecalcPlan plan) {
+    static List<CellRef> order(RecalcPlan plan) {
         return plan.steps().stream().map(RecalcPlan.Step::cell).toList();
     }
 
-    static List<CellKey> cyclic(RecalcPlan plan) {
+    static List<CellRef> cyclic(RecalcPlan plan) {
         return plan.steps().stream().filter(RecalcPlan.Step::cyclic).map(RecalcPlan.Step::cell).toList();
     }
 

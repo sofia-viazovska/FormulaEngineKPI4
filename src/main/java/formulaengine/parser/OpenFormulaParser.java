@@ -1,11 +1,11 @@
 package formulaengine.parser;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Objects;
 import formulaengine.parser.Ast.BinaryOp;
 import formulaengine.parser.Ast.UnaryOp;
 import formulaengine.parser.Token.Kind;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * Парсер OpenFormula (методом пріоритетів, 5.5). Від найслабшого зв'язування до найсильнішого:
@@ -18,13 +18,13 @@ public final class OpenFormulaParser implements FormulaParser {
     public ParseResult parse(String formula) {
         Objects.requireNonNull(formula, "formula");
         if (formula.length() > FormulaLimits.MAX_FORMULA_LENGTH) {
-            return failure(FormulaLimits.MAX_FORMULA_LENGTH,
+            return failure(FormulaLimits.MAX_FORMULA_LENGTH, ParseError.Kind.FORMULA_TOO_LONG,
                     "formula is longer than " + FormulaLimits.MAX_FORMULA_LENGTH + " characters");
         }
         try {
             return new Run(formula).run();
         } catch (SyntaxError e) {
-            return failure(e.position(), e.getMessage());
+            return failure(e.position(), e.kind(), e.getMessage());
         }
     }
 
@@ -34,12 +34,12 @@ public final class OpenFormulaParser implements FormulaParser {
     }
 
     @Override
-    public String print(ParseResult.Success formula) {
+    public String print(Formula formula) {
         return (formula.forceRecalc() ? "==" : "=") + FormulaPrinter.print(formula.ast());
     }
 
-    private static ParseResult failure(int position, String message) {
-        return new ParseResult.Failure(new ParseError(position, message));
+    private static ParseResult failure(int position, ParseError.Kind kind, String message) {
+        return new ParseResult.Failure(new ParseError(position, kind, message));
     }
 
     private static final class Run {
@@ -145,7 +145,7 @@ public final class OpenFormulaParser implements FormulaParser {
             }
             advance();
             if (++functionNesting > FormulaLimits.MAX_FUNCTION_NESTING) {
-                throw new SyntaxError(nameToken.position(),
+                throw new SyntaxError(nameToken.position(), ParseError.Kind.FUNCTIONS_TOO_DEEP,
                         "functions are nested deeper than " + FormulaLimits.MAX_FUNCTION_NESTING + " levels");
             }
             List<Ast> args = new ArrayList<>();
@@ -154,7 +154,7 @@ public final class OpenFormulaParser implements FormulaParser {
             } else {
                 while (true) {
                     if (args.size() == FormulaLimits.MAX_ARGUMENTS) {
-                        throw new SyntaxError(peek().position(),
+                        throw new SyntaxError(peek().position(), ParseError.Kind.TOO_MANY_ARGUMENTS,
                                 "more than " + FormulaLimits.MAX_ARGUMENTS + " arguments");
                     }
                     Kind k = peek().kind();
@@ -175,7 +175,7 @@ public final class OpenFormulaParser implements FormulaParser {
 
         private void enter(int position) {
             if (++nesting > FormulaLimits.MAX_NESTING) {
-                throw new SyntaxError(position, "expression is nested deeper than " + FormulaLimits.MAX_NESTING + " levels");
+                throw new SyntaxError(position, ParseError.Kind.EXPRESSION_TOO_DEEP, "expression is nested deeper than " + FormulaLimits.MAX_NESTING + " levels");
             }
         }
 

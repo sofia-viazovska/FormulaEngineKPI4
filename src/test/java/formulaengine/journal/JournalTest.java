@@ -3,8 +3,8 @@ package formulaengine.journal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import formulaengine.graph.CellKey;
 import formulaengine.ref.CellAddress;
+import formulaengine.ref.CellRef;
 import java.util.List;
 import java.util.NoSuchElementException;
 import org.junit.jupiter.api.Test;
@@ -12,8 +12,8 @@ import org.junit.jupiter.api.Test;
 /** U-тести журналу: запис, стеки скасування й повторення, стиснення операції. */
 class JournalTest {
 
-    private static CellKey key(String a1) {
-        return new CellKey("S", CellAddress.of(a1));
+    private static CellRef key(String a1) {
+        return new CellRef("S", CellAddress.of(a1));
     }
 
     private static Edit edit(String a1, String before, String after) {

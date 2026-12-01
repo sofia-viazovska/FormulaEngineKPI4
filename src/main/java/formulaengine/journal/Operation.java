@@ -1,6 +1,6 @@
 package formulaengine.journal;
 
-import formulaengine.graph.CellKey;
+import formulaengine.ref.CellRef;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
@@ -21,7 +21,7 @@ public record Operation(String label, List<Edit> edits) {
 
     /** @param edits зміни в порядку застосування, можливо з повторами для однієї клітинки */
     public static Operation of(String label, Collection<Edit> edits) {
-        Map<CellKey, Edit> net = new LinkedHashMap<>();
+        Map<CellRef, Edit> net = new LinkedHashMap<>();
         for (Edit edit : edits) {
             net.merge(edit.cell(), edit, (first, last) -> new Edit(first.cell(), first.before(), last.after()));
         }

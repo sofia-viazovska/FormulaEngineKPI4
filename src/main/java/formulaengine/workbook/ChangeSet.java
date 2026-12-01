@@ -1,6 +1,6 @@
 package formulaengine.workbook;
 
-import formulaengine.graph.CellKey;
+import formulaengine.ref.CellRef;
 import formulaengine.value.Value;
 import java.util.List;
 import java.util.Objects;
@@ -16,7 +16,7 @@ public record ChangeSet(List<Change> changes) {
         return changes.isEmpty();
     }
 
-    public record Change(CellKey cell, Value before, Value after) {
+    public record Change(CellRef cell, Value before, Value after) {
         public Change {
             Objects.requireNonNull(cell, "cell");
             Objects.requireNonNull(before, "before");

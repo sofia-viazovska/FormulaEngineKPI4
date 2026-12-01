@@ -1,5 +1,6 @@
 package formulaengine.value;
 
+/** Логічне значення TRUE або FALSE. */
 public record LogicalValue(boolean value) implements Value {
 
     public static final LogicalValue TRUE = new LogicalValue(true);

@@ -3,9 +3,9 @@ package formulaengine.ref;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.api.Test;
 
 class CellAddressTest {
 
@@ -22,7 +22,7 @@ class CellAddressTest {
     }
 
     @ParameterizedTest
-    @CsvSource(value = {"''", "A", "1", "A0", "1A", "A-1", "A1B", "XFE1", "A1048577", "$A$1"}, quoteCharacter = '\'')
+    @CsvSource(value = {"''", "A", "1", "A0", "1A", "A-1", "A1B", "A1-", "'A1 '", "' A1'", "A1.5", "A+1", "XFE1", "A1048577", "$A$1", "_1", "[1", "`1", "@1", "{1", "A_1"}, quoteCharacter = '\'')
     void rejectsMalformedOrOutOfRange(String text) {
         assertThatThrownBy(() -> CellAddress.of(text)).isInstanceOf(IllegalArgumentException.class);
     }
@@ -33,5 +33,31 @@ class CellAddressTest {
         assertThatThrownBy(() -> new CellAddress(1, 0)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new CellAddress(CellAddress.MAX_COLUMN + 1, 1)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new CellAddress(1, CellAddress.MAX_ROW + 1)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @ParameterizedTest
+    @CsvSource(value = {"@", "[", "`", "{", "_", "A_", "A1", "''", "É"}, quoteCharacter = '\'')
+    void columnLettersRejectEveryCharacterNextToTheAlphabet(String letters) {
+        assertThatThrownBy(() -> ColumnLetters.parse(letters)).isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void columnLettersAcceptBothCasesOfTheWholeAlphabet() {
+        assertThat(ColumnLetters.parse("A")).isEqualTo(1);
+        assertThat(ColumnLetters.parse("Z")).isEqualTo(26);
+        assertThat(ColumnLetters.parse("a")).isEqualTo(1);
+        assertThat(ColumnLetters.parse("z")).isEqualTo(26);
+        assertThat(ColumnLetters.parse("xfd")).isEqualTo(CellAddress.MAX_COLUMN);
+    }
+
+    @Test
+    void columnLettersFormatTheWholeRangeAndRefuseOutsideIt() {
+        assertThat(ColumnLetters.format(1)).isEqualTo("A");
+        assertThat(ColumnLetters.format(26)).isEqualTo("Z");
+        assertThat(ColumnLetters.format(27)).isEqualTo("AA");
+        assertThat(ColumnLetters.format(CellAddress.MAX_COLUMN)).isEqualTo("XFD");
+        assertThatThrownBy(() -> ColumnLetters.format(0)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ColumnLetters.format(-1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> ColumnLetters.format(CellAddress.MAX_COLUMN + 1)).isInstanceOf(IllegalArgumentException.class);
     }
 }

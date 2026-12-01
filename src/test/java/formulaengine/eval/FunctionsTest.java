@@ -12,6 +12,29 @@ import org.junit.jupiter.params.provider.CsvSource;
 /** U/G-тести функцій: агрегати, математика, логіка, текст, дата, реєстр. Очікування випливають із правил 6.x специфікації. */
 class FunctionsTest {
 
+    /**
+     * Дані, на які спираються формули цього класу (аркуш Sheet1; формули обчислюються з клітинки D2):
+     * <pre>
+     *      A       B         C     D   E        G
+     *  1   1       apple     10        #DIV/0!
+     *  2   2       Banana    20
+     *  3   3       apple     30
+     *  4   "4"    10
+     *  5   TRUE    ""
+     *  7                                        "z"   (далеко від решти: розтягує використану область)
+     * </pre>
+     * Аркуш Data: A1 = 100.
+     */
+    private static MapBook data() {
+        return MapBook.cells(
+                "A1", 1, "A2", 2, "A3", 3, "A4", "4", "A5", true,
+                "B1", "apple", "B2", "Banana", "B3", "apple", "B4", 10, "B5", "",
+                "C1", 10, "C2", 20, "C3", 30,
+                "E1", formulaengine.value.ErrorValue.DIV0,
+                "G7", "z")
+                .put("Data", "A1", 100);
+    }
+
     @ParameterizedTest(name = "{0} = {1}")
     @CsvSource(delimiter = '|', textBlock = """
             SUM(1;2;3)                  | 6
@@ -50,7 +73,7 @@ class FunctionsTest {
             COUNT()                     | #VALUE!
             """)
     void aggregates(String formula, String expected) {
-        assertThat(eval(formula)).isEqualTo(expected);
+        assertThat(eval(formula, data())).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -96,7 +119,7 @@ class FunctionsTest {
             SUMIF([.A1:.A3];">0";[.XFD1048575:.XFD1048576]) | #REF!
             """)
     void sumIf(String formula, String expected) {
-        assertThat(eval(formula)).isEqualTo(expected);
+        assertThat(eval(formula, data())).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -140,7 +163,7 @@ class FunctionsTest {
             MOD(1;[.E1])          | #DIV/0!
             """)
     void math(String formula, String expected) {
-        assertThat(eval(formula)).isEqualTo(expected);
+        assertThat(eval(formula, data())).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -208,7 +231,7 @@ class FunctionsTest {
             FALSE(1)              | #VALUE!
             """)
     void logic(String formula, String expected) {
-        assertThat(eval(formula)).isEqualTo(expected);
+        assertThat(eval(formula, data())).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -239,7 +262,7 @@ class FunctionsTest {
             LEN(1;2)             | #VALUE!
             """)
     void text(String formula, String expected) {
-        assertThat(eval(formula)).isEqualTo(expected);
+        assertThat(eval(formula, data())).isEqualTo(expected);
     }
 
     @Test
@@ -281,7 +304,7 @@ class FunctionsTest {
             DATE(2000;1;1)-DATE(1999;12;31) | 1
             """)
     void date(String formula, String expected) {
-        assertThat(eval(formula)).isEqualTo(expected);
+        assertThat(eval(formula, data())).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -295,13 +318,15 @@ class FunctionsTest {
             SUM(FOO(1);1)                | #NAME?
             """)
     void unknownAndNestedCalls(String formula, String expected) {
-        assertThat(eval(formula)).isEqualTo(expected);
+        assertThat(eval(formula, data())).isEqualTo(expected);
     }
 
     @Test
-    void registryHoldsExactlyTheTwentySupportedFunctions() {
+    void registryHoldsExactlyTheSupportedFunctions() {
         List<String> names = List.of("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "SUMIF", "ABS", "ROUND", "MOD", "IF", "AND",
-                "OR", "ISERROR", "ISBLANK", "LEFT", "LEN", "VLOOKUP", "DATE", "TRUE", "FALSE");
+                "OR", "ISERROR", "ISBLANK", "LEFT", "LEN", "VLOOKUP", "DATE", "TRUE", "FALSE", "COUNTIF", "AVERAGEIF", "INDEX",
+                "MATCH", "RIGHT", "MID", "UPPER", "LOWER", "PRODUCT", "MEDIAN", "LARGE", "SMALL", "ROUNDUP", "ROUNDDOWN", "FIND",
+                "SUBSTITUTE", "TRIM", "EXACT");
         assertThat(FunctionRegistry.size()).isEqualTo(names.size());
         names.forEach(name -> assertThat(FunctionRegistry.find(name)).as(name).isPresent());
         assertThat(FunctionRegistry.find("sum")).isEmpty();

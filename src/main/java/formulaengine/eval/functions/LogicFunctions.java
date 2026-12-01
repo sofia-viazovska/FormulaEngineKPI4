@@ -58,14 +58,11 @@ final class LogicFunctions {
      * значення напряму конвертуються в Logical. Якщо жодного значення не знайшлося — {@code #VALUE!}.
      */
     private static Arg fold(EvalContext ctx, List<Ast> args, boolean isAnd) {
-        if (args.isEmpty()) {
-            return Results.WRONG_ARITY;
-        }
         List<Boolean> values = new ArrayList<>();
         ErrorValue[] failure = {null};
         for (Ast ast : args) {
             switch (ctx.eval(ast)) {
-                case RangeArg range -> range.forEachCell((address, v) -> {
+                case RangeArg range -> range.forEachValue(v -> {
                     if (v instanceof LogicalValue l) {
                         values.add(l.value());
                     } else if (v instanceof NumberValue num) {
@@ -91,7 +88,7 @@ final class LogicFunctions {
         Value converted = Conversions.toLogical(value);
         if (converted instanceof LogicalValue l) {
             values.add(l.value());
-        } else if (failure[0] == null) {
+        } else {
             failure[0] = (ErrorValue) converted;
         }
     }

@@ -46,15 +46,13 @@ final class MapBook implements CellReader {
         };
     }
 
-    /** Стандартна фікстура, на яку спираються таблиці очікувань. */
-    static MapBook standard() {
-        return new MapBook()
-                .put("A1", 1).put("A2", 2).put("A3", 3).put("A4", "4").put("A5", true)
-                .put("B1", "apple").put("B2", "Banana").put("B3", "apple").put("B4", 10).put("B5", "")
-                .put("C1", 10).put("C2", 20).put("C3", 30)
-                .put("E1", ErrorValue.DIV0)
-                .put("G7", "z")
-                .put("Data", "A1", 100);
+    /** Книга з перелічених пар «адреса, значення»: {@code cells("A1", 1, "A2", true)}. Дані лежать прямо в тесті. */
+    static MapBook cells(Object... addressesAndValues) {
+        MapBook book = new MapBook();
+        for (int i = 0; i < addressesAndValues.length; i += 2) {
+            book.put((String) addressesAndValues[i], addressesAndValues[i + 1]);
+        }
+        return book;
     }
 
     private Map<CellAddress, Value> sheet(String name) {

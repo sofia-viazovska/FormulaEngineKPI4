@@ -1,9 +1,9 @@
 package formulaengine.parser;
 
-import java.util.List;
-import java.util.Objects;
 import formulaengine.ref.CellAddress;
 import formulaengine.ref.RangeAddress;
+import java.util.List;
+import java.util.Objects;
 
 /**
  * Синтаксичне дерево формули OpenFormula. Усі вузли незмінні; дужки групування в дереві не зберігаються

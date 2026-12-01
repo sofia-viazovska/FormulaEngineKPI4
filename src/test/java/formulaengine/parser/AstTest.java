@@ -1,15 +1,15 @@
 package formulaengine.parser;
 
+import static formulaengine.parser.ParserTestSupport.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static formulaengine.parser.ParserTestSupport.*;
 
-import java.util.List;
-import org.junit.jupiter.api.Test;
 import formulaengine.parser.Ast.BinaryOp;
 import formulaengine.parser.Ast.Part;
 import formulaengine.parser.Ast.Reference;
 import formulaengine.parser.Ast.UnaryOp;
+import java.util.List;
+import org.junit.jupiter.api.Test;
 
 /** Інваріанти вузлів дерева: некоректні вузли неможливо створити навіть вручну. */
 class AstTest {

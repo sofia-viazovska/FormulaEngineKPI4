@@ -1,14 +1,14 @@
 package formulaengine.parser;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static formulaengine.parser.ParserTestSupport.*;
+import static org.assertj.core.api.Assertions.assertThat;
 
+import formulaengine.parser.Ast.Part;
+import formulaengine.parser.Ast.Reference;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import formulaengine.parser.Ast.Part;
-import formulaengine.parser.Ast.Reference;
 
 /** U-тести посилань (5.8): клітинки, діапазони, абсолютні частини, аркуші, цілі колонки й рядки. */
 class ReferenceParsingTest {
@@ -103,6 +103,7 @@ class ReferenceParsingTest {
     @ParameterizedTest
     @ValueSource(strings = {"[.A1] [.B1]", "[.A1][.B1]", "SUM([.A1)", "[.A1]]"})
     void referencesCannotBeJuxtaposedOrUnbalanced(String formula) {
-        assertThat(error(formula)).isNotNull();
+        assertThat(error(formula).kind()).isEqualTo(ParseError.Kind.SYNTAX);
+        assertThat(error(formula).position()).isBetween(0, formula.length() + 1);
     }
 }

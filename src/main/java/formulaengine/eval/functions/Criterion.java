@@ -14,7 +14,9 @@ import java.util.function.Predicate;
  * Критерій (4.11.8): число, або текст з необов'язковим оператором {@code < <= > >= = <>}. Без оператора — рівність.
  * Якщо решта тексту читається як число, порівнюються числові клітинки, інакше — текстові (без урахування регістру,
  * весь вміст клітинки: HOST-SEARCH-CRITERIA-MUST-APPLY-TO-WHOLE-CELL; регулярних виразів і шаблонів немає).
- * Оператор {@code <>} збігається з усім, що не дорівнює значенню, зокрема з порожніми клітинками.
+ * Оператор {@code <>} збігається з усім, що не дорівнює значенню, зокрема з порожніми клітинками. Порожній текст
+ * (критерій {@code ""} або {@code "="}) збігається з порожніми клітинками, а {@code "<>"} — з усіма непорожніми
+ * (DEV-37, як у LibreOffice).
  */
 final class Criterion {
 
@@ -26,6 +28,11 @@ final class Criterion {
 
     boolean matches(Value cell) {
         return matcher.test(cell);
+    }
+
+    /** Чи збігається умова з порожньою клітинкою; лише тоді неіснуючі клітинки поза використаною областю мають значення. */
+    boolean matchesEmpty() {
+        return matcher.test(EmptyValue.INSTANCE);
     }
 
     /** @param value уже обчислений і не помилковий аргумент-критерій */
@@ -63,11 +70,26 @@ final class Criterion {
     }
 
     private static Criterion textual(String operator, String target) {
+        if (target.isEmpty()) {
+            return emptyText(operator);
+        }
         return new Criterion(cell -> {
             if (!(cell instanceof TextValue t)) {
                 return operator.equals("<>");
             }
             return test(operator, Comparison.compare(t, new TextValue(target)));
+        });
+    }
+
+    /** Критерій «порожньо»: порожня клітинка й порожній текст; будь-який оператор крім {@code =}/{@code <>} нічого не обирає. */
+    private static Criterion emptyText(String operator) {
+        return new Criterion(cell -> {
+            boolean empty = cell instanceof EmptyValue || cell instanceof TextValue t && t.value().isEmpty();
+            return switch (operator) {
+                case "=" -> empty;
+                case "<>" -> !empty;
+                default -> false;
+            };
         });
     }
 

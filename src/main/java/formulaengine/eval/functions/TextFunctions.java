@@ -8,8 +8,9 @@ import formulaengine.value.NumberValue;
 import formulaengine.value.TextValue;
 import formulaengine.value.Value;
 import java.util.List;
+import java.util.Locale;
 
-/** LEFT (6.20.12), LEN (6.20.13). Довжина рахується в символах Unicode, а не в байтах. */
+/** LEFT (6.20.12), RIGHT, MID, LEN (6.20.13), UPPER, LOWER, FIND, SUBSTITUTE, TRIM, EXACT. Довжина й позиції рахуються в символах Unicode, а не в байтах. */
 final class TextFunctions {
 
     private TextFunctions() {
@@ -52,5 +53,180 @@ final class TextFunctions {
             return Results.of(text);
         }
         return Results.number(t.value().codePointCount(0, t.value().length()));
+    }
+
+    /** RIGHT(Text [; Length]): останні Length символів, за замовчуванням один. */
+    static Arg right(EvalContext ctx, List<Ast> args) {
+        if (args.isEmpty() || args.size() > 2) {
+            return Results.WRONG_ARITY;
+        }
+        Value text = Conversions.toText(ctx.scalarOf(args.get(0)));
+        if (!(text instanceof TextValue t)) {
+            return Results.of(text);
+        }
+        double length = 1;
+        if (args.size() == 2) {
+            Value l = Conversions.toNumber(ctx.scalarOf(args.get(1)));
+            if (!(l instanceof NumberValue ln)) {
+                return Results.of(l);
+            }
+            length = Math.floor(ln.value());
+        }
+        if (length < 0) {
+            return Results.error(formulaengine.value.ErrorValue.VALUE);
+        }
+        String s = t.value();
+        int codePoints = s.codePointCount(0, s.length());
+        return length >= codePoints ? Results.of(t)
+                : Results.of(new TextValue(s.substring(s.offsetByCodePoints(0, codePoints - (int) length))));
+    }
+
+    /** MID(Text; Start; Length): Length символів з позиції Start (з 1); за межами тексту — порожній текст. */
+    static Arg mid(EvalContext ctx, List<Ast> args) {
+        if (args.size() != 3) {
+            return Results.WRONG_ARITY;
+        }
+        Value text = Conversions.toText(ctx.scalarOf(args.get(0)));
+        if (!(text instanceof TextValue t)) {
+            return Results.of(text);
+        }
+        double[] numbers = new double[2];
+        for (int i = 0; i < 2; i++) {
+            Value v = Conversions.toNumber(ctx.scalarOf(args.get(i + 1)));
+            if (!(v instanceof NumberValue n)) {
+                return Results.of(v);
+            }
+            numbers[i] = Math.floor(n.value());
+        }
+        if (numbers[0] < 1 || numbers[1] < 0) {
+            return Results.error(formulaengine.value.ErrorValue.VALUE);
+        }
+        String s = t.value();
+        int codePoints = s.codePointCount(0, s.length());
+        if (numbers[0] > codePoints) {
+            return Results.of(new TextValue(""));
+        }
+        int from = s.offsetByCodePoints(0, (int) numbers[0] - 1);
+        int count = (int) Math.min(numbers[1], codePoints - (numbers[0] - 1));
+        return Results.of(new TextValue(s.substring(from, s.offsetByCodePoints(from, count))));
+    }
+
+    /** FIND(Find; Within [; Start]): позиція (з 1, у символах) першого входження з урахуванням регістру; немає — #VALUE!. */
+    static Arg find(EvalContext ctx, List<Ast> args) {
+        if (args.size() < 2 || args.size() > 3) {
+            return Results.WRONG_ARITY;
+        }
+        Value needle = Conversions.toText(ctx.scalarOf(args.get(0)));
+        if (!(needle instanceof TextValue find)) {
+            return Results.of(needle);
+        }
+        Value haystack = Conversions.toText(ctx.scalarOf(args.get(1)));
+        if (!(haystack instanceof TextValue within)) {
+            return Results.of(haystack);
+        }
+        double start = 1;
+        if (args.size() == 3) {
+            Value s = Conversions.toNumber(ctx.scalarOf(args.get(2)));
+            if (!(s instanceof NumberValue sn)) {
+                return Results.of(s);
+            }
+            start = Math.floor(sn.value());
+        }
+        String text = within.value();
+        if (start < 1 || start > text.codePointCount(0, text.length())) {
+            return Results.error(formulaengine.value.ErrorValue.VALUE);
+        }
+        int at = text.indexOf(find.value(), text.offsetByCodePoints(0, (int) start - 1));
+        return at < 0 ? Results.error(formulaengine.value.ErrorValue.VALUE) : Results.number(text.codePointCount(0, at) + 1);
+    }
+
+    /**
+     * SUBSTITUTE(Text; Old; New [; Instance]): замінює всі входження Old (з урахуванням регістру, без перекриття) або
+     * лише Instance-те; Instance &lt; 1 — #VALUE!; порожній Old не змінює текст.
+     */
+    static Arg substitute(EvalContext ctx, List<Ast> args) {
+        if (args.size() < 3 || args.size() > 4) {
+            return Results.WRONG_ARITY;
+        }
+        TextValue[] parts = new TextValue[3];
+        for (int i = 0; i < 3; i++) {
+            Value v = Conversions.toText(ctx.scalarOf(args.get(i)));
+            if (!(v instanceof TextValue t)) {
+                return Results.of(v);
+            }
+            parts[i] = t;
+        }
+        double instance = 0;
+        if (args.size() == 4) {
+            Value n = Conversions.toNumber(ctx.scalarOf(args.get(3)));
+            if (!(n instanceof NumberValue number)) {
+                return Results.of(n);
+            }
+            instance = Math.floor(number.value());
+            if (instance < 1) {
+                return Results.error(formulaengine.value.ErrorValue.VALUE);
+            }
+        }
+        String text = parts[0].value();
+        String old = parts[1].value();
+        if (old.isEmpty()) {
+            return Results.of(parts[0]);
+        }
+        StringBuilder result = new StringBuilder();
+        int position = 0;
+        int seen = 0;
+        for (int at = text.indexOf(old); at >= 0; at = text.indexOf(old, position)) {
+            seen++;
+            boolean replace = instance == 0 || seen == instance;
+            result.append(text, position, at).append(replace ? parts[2].value() : old);
+            position = at + old.length();
+        }
+        return Results.of(new TextValue(result.append(text, position, text.length()).toString()));
+    }
+
+    /** TRIM: прибирає пробіли на краях і зводить послідовність пробілів усередині до одного (лише U+0020). */
+    static Arg trim(EvalContext ctx, List<Ast> args) {
+        if (args.size() != 1) {
+            return Results.WRONG_ARITY;
+        }
+        Value text = Conversions.toText(ctx.scalarOf(args.get(0)));
+        if (!(text instanceof TextValue t)) {
+            return Results.of(text);
+        }
+        return Results.of(new TextValue(String.join(" ", java.util.Arrays.stream(t.value().split(" "))
+                .filter(word -> !word.isEmpty()).toList())));
+    }
+
+    /** EXACT(A; B): чи збігаються два тексти з урахуванням регістру. */
+    static Arg exact(EvalContext ctx, List<Ast> args) {
+        if (args.size() != 2) {
+            return Results.WRONG_ARITY;
+        }
+        Value first = Conversions.toText(ctx.scalarOf(args.get(0)));
+        if (!(first instanceof TextValue a)) {
+            return Results.of(first);
+        }
+        Value second = Conversions.toText(ctx.scalarOf(args.get(1)));
+        return second instanceof TextValue b ? Results.logical(a.value().equals(b.value())) : Results.of(second);
+    }
+
+    static Arg upper(EvalContext ctx, List<Ast> args) {
+        return changeCase(ctx, args, true);
+    }
+
+    static Arg lower(EvalContext ctx, List<Ast> args) {
+        return changeCase(ctx, args, false);
+    }
+
+    /** Регістр за правилами Unicode без урахування локалі (Locale.ROOT), щоб результат не залежав від машини. */
+    private static Arg changeCase(EvalContext ctx, List<Ast> args, boolean upper) {
+        if (args.size() != 1) {
+            return Results.WRONG_ARITY;
+        }
+        Value text = Conversions.toText(ctx.scalarOf(args.get(0)));
+        if (!(text instanceof TextValue t)) {
+            return Results.of(text);
+        }
+        return Results.of(new TextValue(upper ? t.value().toUpperCase(Locale.ROOT) : t.value().toLowerCase(Locale.ROOT)));
     }
 }

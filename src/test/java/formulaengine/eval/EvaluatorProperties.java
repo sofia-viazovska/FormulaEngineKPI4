@@ -27,6 +27,29 @@ import net.jqwik.api.constraints.Size;
 /** P-тести обчислювача: алгебраїчні властивості функцій з незалежним оракулом і фаззинг на випадкових формулах. */
 class EvaluatorProperties {
 
+    /**
+     * Дані для фаззингу й властивостей (формули обчислюються з D2) (аркуш Sheet1; формули обчислюються з клітинки D2):
+     * <pre>
+     *      A       B         C     D   E        G
+     *  1   1       apple     10        #DIV/0!
+     *  2   2       Banana    20
+     *  3   3       apple     30
+     *  4   "4"    10
+     *  5   TRUE    ""
+     *  7                                        "z"   (далеко від решти: розтягує використану область)
+     * </pre>
+     * Аркуш Data: A1 = 100.
+     */
+    private static MapBook data() {
+        return MapBook.cells(
+                "A1", 1, "A2", 2, "A3", 3, "A4", "4", "A5", true,
+                "B1", "apple", "B2", "Banana", "B3", "apple", "B4", 10, "B5", "",
+                "C1", 10, "C2", 20, "C3", 30,
+                "E1", formulaengine.value.ErrorValue.DIV0,
+                "G7", "z")
+                .put("Data", "A1", 100);
+    }
+
     private static String csv(List<Integer> numbers) {
         return numbers.stream().map(String::valueOf).collect(Collectors.joining(";"));
     }
@@ -115,13 +138,16 @@ class EvaluatorProperties {
         return Arbitraries.oneOf(
                 Arbitraries.integers().between(-5, 5).map(String::valueOf),
                 Arbitraries.of("\"a\"", "\"B\"", "\"b\"", "\"\"", "\"10\""),
-                Arbitraries.of("TRUE()", "FALSE()"));
+                Arbitraries.of("TRUE()", "FALSE()"),
+                // порожні клітинки: на обох позиціях, зокрема порожня проти порожньої
+                Arbitraries.of("[.Z8]", "[.Z9]"));
     }
 
     // ---- R-02: фаззинг обчислювача випадковими формулами
 
     private static final List<String> FUNCTIONS = List.of("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "SUMIF", "ABS", "ROUND",
-            "MOD", "IF", "AND", "OR", "ISERROR", "ISBLANK", "LEFT", "LEN", "VLOOKUP", "DATE", "TRUE", "FALSE", "NOSUCH");
+            "MOD", "IF", "AND", "OR", "ISERROR", "ISBLANK", "LEFT", "LEN", "VLOOKUP", "DATE", "TRUE", "FALSE", "NOSUCH",
+            "COUNTIF", "AVERAGEIF", "INDEX", "MATCH", "RIGHT", "MID", "UPPER", "LOWER");
 
     private static Arbitrary<String> formulas() {
         Arbitrary<String> atoms = Arbitraries.of("0", "1", "2.5", "-3", "1E308", "\"\"", "\"abc\"", "\"10\"", "\"TRUE\"",
@@ -140,7 +166,7 @@ class EvaluatorProperties {
         if (!(parsed instanceof ParseResult.Success success)) {
             return;
         }
-        MapBook book = MapBook.standard();
+        MapBook book = data();
         Value first = EvalTestSupport.EVALUATOR.evaluate(success.ast(), CellAddress.of("D2"), book);
         Value second = EvalTestSupport.EVALUATOR.evaluate(success.ast(), CellAddress.of("D2"), book);
         assertThat(second).isEqualTo(first);
@@ -156,11 +182,65 @@ class EvaluatorProperties {
         return formulas();
     }
 
+    /** Значення формули на стандартній книзі, до якої дописано порожній запис далеко за межами даних. */
+    private static Value valueWithInflatedExtent(formulaengine.parser.Ast ast, String far) {
+        MapBook book = data();
+        if (far != null) {
+            book.put(far, formulaengine.value.EmptyValue.INSTANCE);
+        }
+        return EvalTestSupport.EVALUATOR.evaluate(ast, CellAddress.of("D2"), book);
+    }
+
+    /**
+     * Метаморфне (кластер B): розмір використаної області не впливає на результат. Порожній запис далеко від даних
+     * розтягує область, але жодна формула, що його не читає, не повинна змінити значення (цілі колонки й рядки
+     * обрізаються до області, тож результат мав би залежати лише від непорожніх клітинок).
+     */
+    @Property(tries = 3000)
+    void inflatingTheUsedAreaWithBlankCellsNeverChangesAFormulaValue(
+            @ForAll("fuzzFormulas") String formula, @ForAll("farCells") String far) {
+        ParseResult parsed = PARSER.parse(formula);
+        if (!(parsed instanceof ParseResult.Success success)) {
+            return;
+        }
+        assertThat(valueWithInflatedExtent(success.ast(), far)).isEqualTo(valueWithInflatedExtent(success.ast(), null));
+    }
+
+    @net.jqwik.api.Provide
+    Arbitrary<String> farCells() {
+        return Arbitraries.of("Z99", "AA1", "H200", "J10", "A500", "Z1");
+    }
+
+    /**
+     * Метаморфне (кластер C): результат виклику функції — завжди значення, а не порожня клітинка: ISBLANK від нього
+     * хибне, а {@code f&""} дорівнює текстовому поданню значення (помилка проходить крізь конкатенацію). Виняток —
+     * IF, INDEX і VLOOKUP: вони повертають саме клітинку, тож порожня клітинка лишається порожньою (у клітинці
+     * вона показується як 0, а {@code &""} дає порожній текст, як у LibreOffice).
+     */
+    @Property(tries = 2000)
+    void aFunctionResultIsNeverBlankAndConcatenatesAsItsText(@ForAll("fuzzFormulas") String formula) {
+        ParseResult parsed = PARSER.parse(formula);
+        if (!(parsed instanceof ParseResult.Success success) || !formula.matches("[A-Z]+\\(.*\\)")
+                || formula.matches("(IF|INDEX|VLOOKUP)\\(.*")) {
+            return;
+        }
+        MapBook book = data();
+        Value direct = EvalTestSupport.EVALUATOR.evaluate(success.ast(), CellAddress.of("D2"), book);
+        Value concatenated = value("(" + formula + ")&\"\"", book);
+        Value blank = value("ISBLANK(" + formula + ")", book);
+        if (direct instanceof ErrorValue) {
+            assertThat(concatenated).isEqualTo(direct);
+        } else {
+            assertThat(concatenated).isEqualTo(formulaengine.value.Conversions.toText(direct));
+            assertThat(blank).isEqualTo(formulaengine.value.LogicalValue.FALSE);
+        }
+    }
+
     @Property
     void errorInAnArgumentNeverHidesBehindAnAggregate(@ForAll @IntRange(min = 0, max = 5) int position) {
         List<String> args = new ArrayList<>(List.of("1", "2", "3", "4", "5", "6"));
         args.add(position, "[.E1]");
-        assertThat(eval("SUM(" + String.join(";", args) + ")", MapBook.standard())).isEqualTo(ErrorValue.DIV0.code().literal());
+        assertThat(eval("SUM(" + String.join(";", args) + ")", data())).isEqualTo(ErrorValue.DIV0.code().literal());
     }
 
     private static double number(String shown) {

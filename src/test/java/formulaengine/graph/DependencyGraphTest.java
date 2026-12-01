@@ -1,5 +1,6 @@
 package formulaengine.graph;
 
+import formulaengine.ref.CellRef;
 import static formulaengine.graph.GraphTestSupport.cyclic;
 import static formulaengine.graph.GraphTestSupport.dep;
 import static formulaengine.graph.GraphTestSupport.formula;
@@ -178,7 +179,7 @@ class DependencyGraphTest {
         formula(graph, "C1", "B1");          // залежить від циклу
         RecalcPlan plan = graph.plan(List.of(key("Y1")));
         assertThat(cyclic(plan)).containsExactlyInAnyOrder(key("A1"), key("B1"));
-        List<CellKey> order = order(plan);
+        List<CellRef> order = order(plan);
         assertThat(order.indexOf(key("Z1"))).isLessThan(order.indexOf(key("A1")));
         assertThat(order.indexOf(key("B1"))).isLessThan(order.indexOf(key("C1")));
         assertThat(order.indexOf(key("A1"))).isLessThan(order.indexOf(key("C1")));
@@ -220,7 +221,7 @@ class DependencyGraphTest {
     @Test
     void theOrderOfCellsInsideACycleIsDeterministicWhereverTheTraversalStarts() {
         List<String> ring = List.of("B3", "A5", "C2", "A1", "D1", "B1");
-        List<CellKey> sorted = List.of(key("A1"), key("B1"), key("D1"), key("C2"), key("B3"), key("A5"));
+        List<CellRef> sorted = List.of(key("A1"), key("B1"), key("D1"), key("C2"), key("B3"), key("A5"));
         for (String start : ring) {
             DependencyGraph graph = new DependencyGraph();
             for (int i = 0; i < ring.size(); i++) {

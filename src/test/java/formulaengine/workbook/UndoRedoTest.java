@@ -3,14 +3,15 @@ package formulaengine.workbook;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import formulaengine.graph.CellKey;
 import formulaengine.ref.CellAddress;
+import formulaengine.ref.CellRef;
 import formulaengine.value.EmptyValue;
 import formulaengine.value.ErrorCode;
 import formulaengine.value.ErrorValue;
 import formulaengine.value.NumberValue;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -26,12 +27,17 @@ class UndoRedoTest {
         s = book.addSheet("S");
     }
 
+    @AfterEach
+    void valuesMatchRecalculationFromScratch() {
+        FromScratch.assertMatches(book);
+    }
+
     private static NumberValue num(double v) {
         return new NumberValue(v);
     }
 
-    private static CellKey key(String a1) {
-        return new CellKey("S", CellAddress.of(a1));
+    private static CellRef key(String a1) {
+        return new CellRef("S", CellAddress.of(a1));
     }
 
     @Test
@@ -146,7 +152,7 @@ class UndoRedoTest {
         s.setCell("B1", "=[.A1]+1");
         s.setCell("X1", "=[.Y1]");
         s.setCell("A1", "5");
-        List<CellKey> trace = new ArrayList<>();
+        List<CellRef> trace = new ArrayList<>();
         book.setTrace((cell, circular) -> trace.add(cell));
         book.undo();
         assertThat(trace).containsExactly(key("B1"));
@@ -181,7 +187,7 @@ class UndoRedoTest {
     void aTransactionIsOneUndoStepOneEventAndOneRecalculation() {
         s.setCell("D1", "=SUM([.A1:.C1])");
         List<ChangeSet> events = new ArrayList<>();
-        List<CellKey> trace = new ArrayList<>();
+        List<CellRef> trace = new ArrayList<>();
         book.subscribe(events::add);
         book.setTrace((cell, circular) -> trace.add(cell));
         book.transaction("fill row", () -> {
@@ -265,12 +271,25 @@ class UndoRedoTest {
     }
 
     @Test
-    void setCellInsideATransactionReportsAcceptedWithoutChangesAndRejectedImmediately() {
+    void setCellInsideATransactionIsDeferredToTheEnclosingTransaction() {
+        SetCellResult[] inside = new SetCellResult[1];
+        book.transaction("t", () -> inside[0] = s.setCell("A1", "1"));
+        assertThat(inside[0]).isEqualTo(new SetCellResult.Deferred());
+        assertThat(inside[0].isAccepted()).isTrue();
+    }
+
+    @Test
+    void aSyntaxErrorInsideATransactionIsRejectedImmediately() {
+        SetCellResult[] inside = new SetCellResult[1];
+        book.transaction("t", () -> inside[0] = s.setCell("A2", "=("));
+        assertThat(inside[0]).isInstanceOf(SetCellResult.Rejected.class);
+    }
+
+    @Test
+    void theWriteInsideATransactionIsKeptWhenAnotherWriteIsRejected() {
         book.transaction("t", () -> {
-            SetCellResult ok = s.setCell("A1", "1");
-            assertThat(ok).isInstanceOf(SetCellResult.Accepted.class);
-            assertThat(((SetCellResult.Accepted) ok).changes().isEmpty()).isTrue();
-            assertThat(s.setCell("A2", "=(").isAccepted()).isFalse();
+            s.setCell("A1", "1");
+            s.setCell("A2", "=(");
         });
         assertThat(s.cells()).hasSize(1);
     }

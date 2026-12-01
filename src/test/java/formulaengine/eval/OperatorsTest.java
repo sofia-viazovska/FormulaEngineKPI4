@@ -10,6 +10,29 @@ import org.junit.jupiter.params.provider.CsvSource;
 /** U-тести операторів і конверсій у виразах (6.3, 6.4) та посилань (неявний перетин, аркуші, цілі колонки). */
 class OperatorsTest {
 
+    /**
+     * Дані, на які спираються формули цього класу (аркуш Sheet1; формули обчислюються з клітинки D2):
+     * <pre>
+     *      A       B         C     D   E        G
+     *  1   1       apple     10        #DIV/0!
+     *  2   2       Banana    20
+     *  3   3       apple     30
+     *  4   "4"    10
+     *  5   TRUE    ""
+     *  7                                        "z"   (далеко від решти: розтягує використану область)
+     * </pre>
+     * Аркуш Data: A1 = 100.
+     */
+    private static MapBook data() {
+        return MapBook.cells(
+                "A1", 1, "A2", 2, "A3", 3, "A4", "4", "A5", true,
+                "B1", "apple", "B2", "Banana", "B3", "apple", "B4", 10, "B5", "",
+                "C1", 10, "C2", 20, "C3", 30,
+                "E1", formulaengine.value.ErrorValue.DIV0,
+                "G7", "z")
+                .put("Data", "A1", 100);
+    }
+
     @ParameterizedTest(name = "{0} = {1}")
     @CsvSource(delimiter = '|', textBlock = """
             1+2*3        | 7
@@ -33,7 +56,7 @@ class OperatorsTest {
             ""+1         | #VALUE!
             """)
     void arithmetic(String formula, String expected) {
-        assertThat(eval(formula)).isEqualTo(expected);
+        assertThat(eval(formula, data())).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -48,7 +71,7 @@ class OperatorsTest {
             "x"&[.E1]        | #DIV/0!
             """)
     void concatenation(String formula, String expected) {
-        assertThat(eval(formula)).isEqualTo(expected);
+        assertThat(eval(formula, data())).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -73,7 +96,7 @@ class OperatorsTest {
             1=[.E1]          | #DIV/0!
             """)
     void comparison(String formula, String expected) {
-        assertThat(eval(formula)).isEqualTo(expected);
+        assertThat(eval(formula, data())).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -86,7 +109,7 @@ class OperatorsTest {
             [.E1]%           | #DIV/0!
             """)
     void errorsPropagateLeftFirst(String formula, String expected) {
-        assertThat(eval(formula)).isEqualTo(expected);
+        assertThat(eval(formula, data())).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} = {1}")
@@ -104,7 +127,7 @@ class OperatorsTest {
             [$Data.A1]+[.A1]   | 101
             """)
     void references(String formula, String expected) {
-        assertThat(eval(formula)).isEqualTo(expected);
+        assertThat(eval(formula, data())).isEqualTo(expected);
     }
 
     @ParameterizedTest(name = "{0} з {1} = {2}")
@@ -132,12 +155,12 @@ class OperatorsTest {
             [.A1:.C3]   | D3  | #VALUE!
             """)
     void implicitIntersection(String formula, String origin, String expected) {
-        assertThat(eval(formula, origin)).isEqualTo(expected);
+        assertThat(EvalTestSupport.show(EvalTestSupport.value(formula, data(), origin))).isEqualTo(expected);
     }
 
     @Test
     void wholeColumnsAndRowsAreClippedToTheUsedArea() {
-        MapBook book = MapBook.standard();
+        MapBook book = data();
         assertThat(EvalTestSupport.show(EvalTestSupport.value("SUM([.A:.A])", book))).isEqualTo("6");
         assertThat(EvalTestSupport.show(EvalTestSupport.value("COUNT([.A:.C])", book))).isEqualTo("7");
         assertThat(EvalTestSupport.show(EvalTestSupport.value("SUM([.3:.3])", book))).isEqualTo("33");
@@ -150,19 +173,19 @@ class OperatorsTest {
 
     @Test
     void rangeOutsideTheUsedAreaIsEmpty() {
-        MapBook book = MapBook.standard();
+        MapBook book = data();
         assertThat(EvalTestSupport.show(EvalTestSupport.value("SUM([.K10:.M20])", book))).isEqualTo("0");
         assertThat(book.rangeReads).isEmpty();
     }
 
     @Test
     void emptyResultOfAFormulaIsZero() {
-        assertThat(EvalTestSupport.value("[.A6]", MapBook.standard())).isEqualTo(new formulaengine.value.NumberValue(0));
+        assertThat(EvalTestSupport.value("[.A6]", data())).isEqualTo(new formulaengine.value.NumberValue(0));
     }
 
     @Test
     void referenceToAnotherSheetUsesThatSheetsExtent() {
-        MapBook book = MapBook.standard();
+        MapBook book = data();
         assertThat(EvalTestSupport.show(EvalTestSupport.value("SUM([$Data.A:.A])", book))).isEqualTo("100");
     }
 }

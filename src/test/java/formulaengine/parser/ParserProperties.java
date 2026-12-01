@@ -1,8 +1,13 @@
 package formulaengine.parser;
 
-import static org.assertj.core.api.Assertions.assertThat;
 import static formulaengine.parser.ParserTestSupport.PARSER;
+import static org.assertj.core.api.Assertions.assertThat;
 
+import formulaengine.parser.Ast.BinaryOp;
+import formulaengine.parser.Ast.Part;
+import formulaengine.parser.Ast.Reference;
+import formulaengine.parser.Ast.UnaryOp;
+import formulaengine.ref.CellAddress;
 import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Assume;
@@ -11,11 +16,6 @@ import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import net.jqwik.api.Tuple;
-import formulaengine.parser.Ast.BinaryOp;
-import formulaengine.parser.Ast.Part;
-import formulaengine.parser.Ast.Reference;
-import formulaengine.parser.Ast.UnaryOp;
-import formulaengine.ref.CellAddress;
 
 /** P-01, P-02, R-фаззинг: раундтріп парсера й відсутність нетипізованих винятків. Дерева генеруються напряму. */
 class ParserProperties {
@@ -100,7 +100,7 @@ class ParserProperties {
     /** P-01: для будь-якого дерева {@code parse(print(x)) == x}, разом із прапорцем {@code ==}. */
     @Property(tries = 2000)
     void printThenParseRoundTrips(@ForAll("expressions") Ast ast, @ForAll boolean forced) {
-        String printed = PARSER.print(success(ast, forced));
+        String printed = PARSER.print(success(ast, forced).formula());
         Assume.that(printed.length() <= FormulaLimits.MAX_FORMULA_LENGTH);
         assertThat(PARSER.parse(printed)).isEqualTo(success(ast, forced));
     }
@@ -151,9 +151,9 @@ class ParserProperties {
                 assertThat(f.error().message()).isNotBlank();
             }
             case ParseResult.Success s -> {
-                String canonical = PARSER.print(s);
+                String canonical = PARSER.print(s.formula());
                 assertThat(PARSER.parse(canonical)).isEqualTo(s);
-                assertThat(PARSER.print((ParseResult.Success) PARSER.parse(canonical))).isEqualTo(canonical);
+                assertThat(PARSER.print(((ParseResult.Success) PARSER.parse(canonical)).formula())).isEqualTo(canonical);
             }
         }
     }

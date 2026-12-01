@@ -62,9 +62,28 @@ class DependencyExtractorTest {
     }
 
     @Test
-    void sumIfWithoutASumRangeOrWithComputedArgumentsIsCollectedAsUsual() {
+    void sumIfWithoutASumRangeOrWithAScalarCriterionAddsNothingExtra() {
         assertThat(deps("=SUMIF([.A1:.A3];1)")).containsExactly(dep("A1:A3"));
         assertThat(deps("=SUMIF([.A1:.A3];[.B1];[.C1:.C2])")).containsExactly(dep("A1:A3"), dep("B1"), dep("C1:C3"));
-        assertThat(deps("=SUMIF(IF(TRUE();[.A1:.A3];[.A1:.A2]);1;[.C1])")).containsExactly(dep("A1:A3"), dep("A1:A2"), dep("C1"));
+        assertThat(deps("=SUMIF([.A1:.A3];[.B1:.B2];[.C1])")).containsExactly(dep("A1:A3"), dep("B1:B2"), dep("C1:C3"));
+    }
+
+    @Test
+    void onlySumIfReshapesItsThirdArgument() {
+        assertThat(deps("=IF([.A1:.A3];[.B1];[.C1])")).containsExactly(dep("A1:A3"), dep("B1"), dep("C1"));
+        assertThat(deps("=MAX([.A1:.A3];[.B1];[.C1])")).containsExactly(dep("A1:A3"), dep("B1"), dep("C1"));
+        assertThat(deps("=SUMIF([.A1:.A3];1)")).containsExactly(dep("A1:A3"));
+    }
+
+    @Test
+    void sumIfWithAnExpressionForTheCriteriaRangeTakesEveryShapeItCanHave() {
+        assertThat(deps("=SUMIF(IF(TRUE();[.A1:.A3];[.B1:.C1]);1;[.E1])"))
+                .contains(dep("E1:E3"), dep("E1:F1"), dep("A1:A3"), dep("B1:C1"));
+    }
+
+    @Test
+    void sumIfWithAnExpressionForTheSumRangeTakesEveryStartItCanHave() {
+        assertThat(deps("=SUMIF([.A1:.A2];1;IF(TRUE();[.C1];[.D5]))"))
+                .contains(dep("A1:A2"), dep("C1:C2"), dep("D5:D6"), dep("C1"), dep("D5"));
     }
 }

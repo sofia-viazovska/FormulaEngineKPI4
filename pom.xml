@@ -99,6 +99,10 @@
                     <targetTests>
                         <param>formulaengine.*</param>
                     </targetTests>
+                    <!-- Набір мутаторів, за яким рахується звітний показник (README, «Як запустити») -->
+                    <mutators>
+                        <mutator>STRONGER</mutator>
+                    </mutators>
                     <outputFormats>
                         <outputFormat>HTML</outputFormat>
                         <outputFormat>XML</outputFormat>

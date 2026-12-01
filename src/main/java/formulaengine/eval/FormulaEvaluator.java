@@ -70,14 +70,14 @@ public final class FormulaEvaluator implements Evaluator {
             if (range.height() == 1 && origin.column() >= left && origin.column() <= a.bottomRight().column()) {
                 return range.valueAt(origin.column(), top);
             }
-            if (range.width() > 1 && range.height() > 1 && a.contains(origin)) {
+            if (a.contains(origin)) { // двовимірний діапазон; вузькі випадки розібрано вище
                 return range.valueAt(origin.column(), origin.row());
             }
             return ErrorValue.VALUE;
         }
 
         private Arg reference(Ast.Reference ref) {
-            if (ref.sheet() != null && !cells.hasSheet(ref.sheet())) {
+            if (!cells.hasSheet(ref.sheet())) { // для аркуша null (поточного) hasSheet завжди true
                 return new Scalar(ErrorValue.REF);
             }
             CellAddress extent = cells.extent(ref.sheet());
@@ -94,7 +94,7 @@ public final class FormulaEvaluator implements Evaluator {
             if (!(operand instanceof NumberValue n)) {
                 return operand;
             }
-            return u.op() == Ast.UnaryOp.MINUS ? new NumberValue(n.value() == 0 ? 0 : -n.value()) : n;
+            return u.op() == Ast.UnaryOp.MINUS ? new NumberValue(-n.value()) : n;
         }
 
         private Value percent(Ast.Percent p) {
@@ -162,7 +162,7 @@ public final class FormulaEvaluator implements Evaluator {
 
         /** Переповнення й невизначені результати (наприклад, корінь із від'ємного) — {@code #NUM!}. */
         private static Value number(double value) {
-            return Double.isNaN(value) || Double.isInfinite(value) ? ErrorValue.NUM : new NumberValue(value == 0 ? 0 : value);
+            return Double.isFinite(value) ? new NumberValue(value) : ErrorValue.NUM;
         }
     }
 }

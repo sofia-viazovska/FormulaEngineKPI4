@@ -12,7 +12,7 @@ import java.util.Set;
  * Збирає з дерева формули всі області, від яких вона залежить. Це надмножина реально прочитаних клітинок:
  * гілки {@code IF} враховуються обидві, щоб цикл не залежав від значень.
  * Особливий випадок — третій аргумент {@code SUMIF}: сумується область форми першого аргумента від лівого верхнього
- * кута третього, тож залежність береться саме такою, а не тією, що написана у формулі.
+ * кута третього, тож залежність береться саме такою, а не тією, що написана у формулі (див. {@link #collectSumIf}).
  */
 public final class DependencyExtractor {
 
@@ -43,17 +43,40 @@ public final class DependencyExtractor {
         }
     }
 
+    /** Функції, чия область сум має форму діапазону умови (SUMIF, AVERAGEIF). */
+    private static final Set<String> SUM_SHAPED = Set.of("SUMIF", "AVERAGEIF");
+
     private static void collectCall(Ast.Call call, String sheet, Set<Dependency> out) {
         List<Ast> args = call.args();
-        boolean shaped = call.name().equals("SUMIF") && args.size() == 3
-                && args.get(0) instanceof Ast.Reference && args.get(2) instanceof Ast.Reference;
-        for (int i = 0; i < args.size(); i++) {
-            if (shaped && i == 2) {
-                Ast.Reference criteria = (Ast.Reference) args.get(0);
-                Ast.Reference sums = (Ast.Reference) args.get(2);
-                out.add(new Dependency(sheetOf(sums, sheet), sameShapeAt(sums.toRange().topLeft(), criteria.toRange())));
-            } else {
-                collect(args.get(i), sheet, out);
+        if (SUM_SHAPED.contains(call.name()) && args.size() == 3) {
+            collectSumIf(args, sheet, out);
+            return;
+        }
+        for (Ast arg : args) {
+            collect(arg, sheet, out);
+        }
+    }
+
+    /**
+     * Область сум {@code SUMIF} має форму діапазону умови від лівого верхнього кута третього аргумента. Коли обидва
+     * аргументи — прямі посилання, це один прямокутник. Якщо хоч один з них — вираз (діапазон приходить з гілки
+     * {@code IF}), форма й кут залежать від значень, тож беруться всі пари «кут × форма» з посилань у цих виразах.
+     */
+    private static void collectSumIf(List<Ast> args, String sheet, Set<Dependency> out) {
+        Ast criteria = args.get(0);
+        Ast sums = args.get(2);
+        collect(criteria, sheet, out);
+        collect(args.get(1), sheet, out);
+        if (!(sums instanceof Ast.Reference)) {
+            collect(sums, sheet, out);
+        }
+        Set<Dependency> shapes = new LinkedHashSet<>();
+        Set<Dependency> origins = new LinkedHashSet<>();
+        collect(criteria, sheet, shapes);
+        collect(sums, sheet, origins);
+        for (Dependency origin : origins) {
+            for (Dependency shape : shapes) {
+                out.add(new Dependency(origin.sheet(), sameShapeAt(origin.range().topLeft(), shape.range())));
             }
         }
     }

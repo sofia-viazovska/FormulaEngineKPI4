@@ -1,0 +1,122 @@
+package formulaengine.eval;
+
+import static formulaengine.eval.EvalTestSupport.eval;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import formulaengine.value.ErrorValue;
+import org.junit.jupiter.api.Test;
+
+/** COUNTIF і AVERAGEIF: дані кожного тесту лежать у самому тесті. */
+class CountingAndAveragingTest {
+
+    /** A1:A5 = 1, 2, 3, порожньо, "x". */
+    private static MapBook column() {
+        return MapBook.cells("A1", 1, "A2", 2, "A3", 3, "A5", "x");
+    }
+
+    @Test
+    void countifCountsCellsThatSatisfyAComparison() {
+        assertThat(eval("COUNTIF([.A1:.A5];\">1\")", column())).isEqualTo("2");
+    }
+
+    @Test
+    void countifCountsCellsEqualToANumber() {
+        assertThat(eval("COUNTIF([.A1:.A5];2)", column())).isEqualTo("1");
+    }
+
+    @Test
+    void countifCountsCellsEqualToATextIgnoringCase() {
+        assertThat(eval("COUNTIF([.A1:.A5];\"X\")", column())).isEqualTo("1");
+    }
+
+    @Test
+    void countifWithNotEqualAlsoCountsTheEmptyCellInsideTheRange() {
+        assertThat(eval("COUNTIF([.A1:.A5];\"<>1\")", column())).isEqualTo("4");
+    }
+
+    @Test
+    void aNumericCriterionZeroDoesNotCountAnEmptyCell() {
+        assertThat(eval("COUNTIF([.A1:.A5];0)", column())).isEqualTo("0");
+    }
+
+    @Test
+    void countifWithNotEqualCountsEmptyCellsBeyondTheUsedAreaToo() {
+        // A6:A10 лежать за використаною областю, але належать діапазону: 4 у межах області + 5 поза нею
+        assertThat(eval("COUNTIF([.A1:.A10];\"<>1\")", column())).isEqualTo("9");
+    }
+
+    @Test
+    void countifWithAnEmptyTextCriterionCountsOnlyEmptyCells() {
+        assertThat(eval("COUNTIF([.A1:.A10];\"\")", column())).isEqualTo("6");
+    }
+
+    @Test
+    void countifIgnoresAnErrorCellForAnEqualityCriterion() {
+        assertThat(eval("COUNTIF([.A1:.A2];1)", MapBook.cells("A1", 1, "A2", ErrorValue.DIV0))).isEqualTo("1");
+    }
+
+    @Test
+    void countifOnAScalarIsAValueError() {
+        assertThat(eval("COUNTIF(5;1)")).isEqualTo("#VALUE!");
+    }
+
+    @Test
+    void countifPropagatesAnErrorCriterion() {
+        assertThat(eval("COUNTIF([.A1:.A2];1/0)", column())).isEqualTo("#DIV/0!");
+    }
+
+    @Test
+    void countifNeedsExactlyTwoArguments() {
+        assertThat(eval("COUNTIF([.A1:.A2])", column())).isEqualTo("#VALUE!");
+        assertThat(eval("COUNTIF([.A1:.A2];1;2)", column())).isEqualTo("#VALUE!");
+    }
+
+    /** A1:A3 = 1, 2, 3 (умови) і C1:C3 = 10, 20, 30 (значення). */
+    private static MapBook conditionsAndValues() {
+        return MapBook.cells("A1", 1, "A2", 2, "A3", 3, "C1", 10, "C2", 20, "C3", 30);
+    }
+
+    @Test
+    void averageifAveragesTheCellsOfTheValueRangeThatMatch() {
+        assertThat(eval("AVERAGEIF([.A1:.A3];\">1\";[.C1:.C3])", conditionsAndValues())).isEqualTo("25");
+    }
+
+    @Test
+    void averageifWithoutAValueRangeAveragesTheConditionRangeItself() {
+        assertThat(eval("AVERAGEIF([.A1:.A3];\">=2\")", conditionsAndValues())).isEqualTo("2.5");
+    }
+
+    @Test
+    void averageifWithNoMatchIsADivisionByZero() {
+        assertThat(eval("AVERAGEIF([.A1:.A3];\">5\";[.C1:.C3])", conditionsAndValues())).isEqualTo("#DIV/0!");
+    }
+
+    @Test
+    void averageifSkipsATextCellInTheValueRangeInsteadOfCountingItAsZero() {
+        MapBook book = MapBook.cells("A1", 1, "A2", 1, "A3", 1, "C1", 10, "C2", "n/a", "C3", 30);
+        assertThat(eval("AVERAGEIF([.A1:.A3];1;[.C1:.C3])", book)).isEqualTo("20");
+    }
+
+    @Test
+    void averageifPropagatesAnErrorInAMatchedValueCell() {
+        MapBook book = MapBook.cells("A1", 1, "A2", 1, "C1", 10, "C2", ErrorValue.DIV0);
+        assertThat(eval("AVERAGEIF([.A1:.A2];1;[.C1:.C2])", book)).isEqualTo("#DIV/0!");
+    }
+
+    @Test
+    void averageifTakesTheValueAreaFromItsCornerWithTheShapeOfTheConditionRange() {
+        // умови A1:A2, значення з C2: беруться C2 і C3
+        assertThat(eval("AVERAGEIF([.A1:.A2];\">0\";[.C2])", conditionsAndValues())).isEqualTo("25");
+    }
+
+    @Test
+    void averageifOnAScalarIsAValueError() {
+        assertThat(eval("AVERAGEIF(5;1)")).isEqualTo("#VALUE!");
+    }
+
+    @Test
+    void averageifNeedsTwoOrThreeArguments() {
+        assertThat(eval("AVERAGEIF([.A1:.A2])", conditionsAndValues())).isEqualTo("#VALUE!");
+        assertThat(eval("AVERAGEIF([.A1:.A2];1;[.C1];4)", conditionsAndValues())).isEqualTo("#VALUE!");
+    }
+}

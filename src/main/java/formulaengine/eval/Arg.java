@@ -3,9 +3,8 @@ package formulaengine.eval;
 import formulaengine.ref.CellAddress;
 import formulaengine.ref.RangeAddress;
 import formulaengine.value.Value;
-import java.util.List;
 import java.util.Objects;
-import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /** Результат обчислення вузла: скалярне значення, посилання на діапазон або пропущений аргумент. */
 public sealed interface Arg {
@@ -42,17 +41,13 @@ public sealed interface Arg {
             return new RangeAddress(address.topLeft(), new CellAddress(right, bottom));
         }
 
-        /** Викликає дію для кожної клітинки використаної частини діапазону, по рядках. Порожні клітини поза областю пропускаються. */
-        public void forEachCell(BiConsumer<CellAddress, Value> action) {
+        /** Викликає дію для значення кожної клітинки використаної частини діапазону, по рядках. Порожні клітини поза областю пропускаються. */
+        public void forEachValue(Consumer<Value> action) {
             RangeAddress box = clipped();
             if (box == null) {
                 return;
             }
-            List<Value> values = reader.read(sheet, box);
-            int width = box.width();
-            for (int i = 0; i < values.size(); i++) {
-                action.accept(new CellAddress(box.topLeft().column() + i % width, box.topLeft().row() + i / width), values.get(i));
-            }
+            reader.read(sheet, box).forEach(action);
         }
 
         /** Значення клітинки за абсолютними координатами; викликач відповідає за те, щоб вони були в межах сітки. */

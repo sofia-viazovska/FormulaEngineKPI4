@@ -1,10 +1,10 @@
 package formulaengine.parser;
 
-import java.util.List;
 import formulaengine.parser.Ast.Part;
 import formulaengine.parser.Ast.Reference;
 import formulaengine.ref.ColumnLetters;
 import formulaengine.value.NumberText;
+import java.util.List;
 
 /** Канонічний запис виразу: без зайвих пробілів, дужки лише там, де їх вимагає пріоритет. */
 final class FormulaPrinter {

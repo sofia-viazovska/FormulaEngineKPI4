@@ -1,17 +1,17 @@
 package formulaengine.parser;
 
+import static formulaengine.parser.ParserTestSupport.*;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static formulaengine.parser.ParserTestSupport.*;
 
+import formulaengine.parser.Ast.BinaryOp;
+import formulaengine.parser.Ast.UnaryOp;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
-import formulaengine.parser.Ast.BinaryOp;
-import formulaengine.parser.Ast.UnaryOp;
 
 /** U-тести синтаксису: приклади зі специфікації (5.3–5.8, таблиця 1 у 5.5) і межі лімітів (3.7). */
 class OpenFormulaParserTest {
@@ -192,7 +192,8 @@ class OpenFormulaParserTest {
     @ParameterizedTest
     @ValueSource(strings = {"SUM(", "SUM(1", "SUM(1;", "SUM(1;2", "SUM)", "(1", "1)", "((1)", "SUM(1)(2)", "1 2", "SUM(1 2)"})
     void unbalancedOrMisplacedTokensAreRejected(String text) {
-        assertThat(error(text)).isNotNull();
+        assertThat(error(text).kind()).isEqualTo(ParseError.Kind.SYNTAX);
+        assertThat(error(text).position()).isBetween(0, text.length() + 1);
     }
 
     @Test
@@ -209,7 +210,8 @@ class OpenFormulaParserTest {
     @ParameterizedTest
     @ValueSource(strings = {"1!2", "1~2", "{1}", "1,2", "@", "#N/A", "\\", "A1", "'text'"})
     void unsupportedSyntaxIsRejectedWithATypedError(String text) {
-        assertThat(error(text)).isNotNull();
+        assertThat(error(text).kind()).isEqualTo(ParseError.Kind.SYNTAX);
+        assertThat(error(text).message()).isNotBlank();
     }
 
     // ---- ліміти (3.7)
@@ -228,6 +230,7 @@ class OpenFormulaParserTest {
         ParseError e = error(formula);
         assertThat(e.position()).isEqualTo(FormulaLimits.MAX_FORMULA_LENGTH);
         assertThat(e.message()).contains("1024");
+        assertThat(e.kind()).isEqualTo(ParseError.Kind.FORMULA_TOO_LONG);
     }
 
     @Test
@@ -235,6 +238,7 @@ class OpenFormulaParserTest {
         assertThat(ast(callWithArguments(30))).isInstanceOf(Ast.Call.class);
         ParseError e = error(callWithArguments(31));
         assertThat(e.message()).contains("30 arguments");
+        assertThat(e.kind()).isEqualTo(ParseError.Kind.TOO_MANY_ARGUMENTS);
     }
 
     @Test
@@ -242,6 +246,7 @@ class OpenFormulaParserTest {
         assertThat(ast(nestedCalls(7))).isInstanceOf(Ast.Call.class);
         ParseError e = error(nestedCalls(8));
         assertThat(e.message()).contains("nested deeper than 7");
+        assertThat(e.kind()).isEqualTo(ParseError.Kind.FUNCTIONS_TOO_DEEP);
         assertThat(e.position()).isEqualTo(7 * "F(".length());
     }
 
@@ -256,10 +261,16 @@ class OpenFormulaParserTest {
     void deepParenthesesAndPrefixChainsAreRejectedNotCrashed() {
         int limit = FormulaLimits.MAX_NESTING;
         assertThat(ast("(".repeat(limit) + "1" + ")".repeat(limit))).isEqualTo(num(1));
-        assertThat(error("(".repeat(limit + 1) + "1" + ")".repeat(limit + 1)).message()).contains("nested deeper");
+        assertThat(error("(".repeat(limit + 1) + "1" + ")".repeat(limit + 1)).kind()).isEqualTo(ParseError.Kind.EXPRESSION_TOO_DEEP);
         assertThat(PARSER.parse("-".repeat(limit) + "1")).isInstanceOf(ParseResult.Success.class);
         assertThat(error("-".repeat(limit + 1) + "1").message()).contains("nested deeper");
         assertThat(PARSER.parse("+-".repeat(10) + "1")).isInstanceOf(ParseResult.Success.class);
+    }
+
+    @Test
+    void anOrdinaryMistakeIsASyntaxErrorKind() {
+        assertThat(error("1+").kind()).isEqualTo(ParseError.Kind.SYNTAX);
+        assertThat(error("*").kind()).isEqualTo(ParseError.Kind.SYNTAX);
     }
 
     @Test

@@ -27,11 +27,18 @@ final class NumberSequence {
         NumberSequence sequence = new NumberSequence();
         for (Ast ast : args) {
             switch (ctx.eval(ast)) {
-                case RangeArg range -> range.forEachCell((address, value) -> sequence.fromReference(value));
+                case RangeArg range -> range.forEachValue(sequence::fromReference);
                 case Scalar scalar -> sequence.direct(scalar.value());
                 case Missing missing -> sequence.numbers.add(0.0);
             }
         }
+        return sequence;
+    }
+
+    /** Послідовність з одного діапазону за правилами посилання: числа й помилки, решта пропускається. */
+    static NumberSequence ofRange(RangeArg range) {
+        NumberSequence sequence = new NumberSequence();
+        range.forEachValue(sequence::fromReference);
         return sequence;
     }
 

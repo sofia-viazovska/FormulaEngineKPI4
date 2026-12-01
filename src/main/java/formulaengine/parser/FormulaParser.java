@@ -1,5 +1,6 @@
 package formulaengine.parser;
 
+/** Розбір тексту формули в дерево та зворотний канонічний друк. */
 public interface FormulaParser {
 
     /** Без винятків на будь-якому вводі: або {@link ParseResult.Success}, або {@link ParseResult.Failure} з позицією. */
@@ -9,5 +10,5 @@ public interface FormulaParser {
     String print(Ast ast);
 
     /** Канонічний запис формули з початковим {@code =} або {@code ==}. */
-    String print(ParseResult.Success formula);
+    String print(Formula formula);
 }

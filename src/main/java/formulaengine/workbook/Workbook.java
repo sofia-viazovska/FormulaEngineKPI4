@@ -3,7 +3,6 @@ package formulaengine.workbook;
 import formulaengine.eval.CellReader;
 import formulaengine.eval.Evaluator;
 import formulaengine.eval.FormulaEvaluator;
-import formulaengine.graph.CellKey;
 import formulaengine.graph.DependencyExtractor;
 import formulaengine.graph.DependencyGraph;
 import formulaengine.graph.RecalcPlan;
@@ -11,7 +10,11 @@ import formulaengine.journal.Edit;
 import formulaengine.journal.Journal;
 import formulaengine.journal.Operation;
 import formulaengine.parser.OpenFormulaParser;
+import formulaengine.persist.AtomicFile;
+import formulaengine.persist.SnapshotFormatException;
+import formulaengine.persist.WorkbookCodec;
 import formulaengine.ref.CellAddress;
+import formulaengine.ref.CellRef;
 import formulaengine.ref.RangeAddress;
 import formulaengine.structure.Axis;
 import formulaengine.structure.StructuralEdits;
@@ -19,6 +22,17 @@ import formulaengine.value.EmptyValue;
 import formulaengine.value.ErrorCode;
 import formulaengine.value.ErrorValue;
 import formulaengine.value.Value;
+import formulaengine.version.VersionStore;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -52,22 +66,123 @@ public final class Workbook {
     private TraceListener trace;
     private Consumer<RuntimeException> listenerFailures = failure -> { };
     private Transaction tx;
-    private ChangeSet lastCommitted = new ChangeSet(List.of());
+    private final ArrayDeque<ChangeSet> outbox = new ArrayDeque<>();
+    private boolean notifying;
+    private final Versions versions;
+
+    /** Скільки змін у дельтах версій допустимо після повного знімка, перш ніж зробити новий. */
+    public static final int DEFAULT_SNAPSHOT_THRESHOLD = 200;
 
     public Workbook() {
         this(new FormulaEvaluator());
     }
 
-    /** Окремий обчислювач потрібен тестам: підставити збійний і перевірити відкат. */
-    public Workbook(Evaluator evaluator) {
+    /** Окремий обчислювач потрібен тестам: підставити збійний і перевірити відкат. Не частина публічного API. */
+    Workbook(Evaluator evaluator) {
+        this(evaluator, DEFAULT_SNAPSHOT_THRESHOLD);
+    }
+
+    /** @param snapshotThreshold поріг для сховища версій; тести беруть малий, щоб ланцюги дельт були довгими й короткими */
+    Workbook(Evaluator evaluator, int snapshotThreshold) {
         this.evaluator = Objects.requireNonNull(evaluator, "evaluator");
+        this.versions = new Versions(this, new VersionStore(snapshotThreshold));
+    }
+
+    public Versions versions() {
+        return versions;
+    }
+
+    /** Застосовує зміни, обчислені як різниця до версії, однією операцією журналу. */
+    void applyRestore(String label, List<Edit> edits) {
+        mutate(label, Commit.RECORD, () -> applyAll(edits));
+    }
+
+    // ---- збереження й завантаження
+
+    /**
+     * Записує книгу (аркуші, введений текст клітинок, версії) у потік як JSON у UTF-8. Журнал скасування не зберігається.
+     * Потік не закривається.
+     *
+     * @throws IllegalStateException викликано всередині транзакції
+     */
+    public void save(OutputStream out) throws IOException {
+        Objects.requireNonNull(out, "out");
+        requireNoTransaction("save");
+        String json = WorkbookCodec.encode(sheetNames(), inputs(), versions.store().entries());
+        out.write(json.getBytes(StandardCharsets.UTF_8));
+        out.flush();
+    }
+
+    /**
+     * Записує книгу у файл атомарно: спершу у тимчасовий файл поруч, потім підміна цілі. Збій у будь-який момент
+     * лишає попередній вміст файлу цілим.
+     *
+     * @throws IllegalStateException викликано всередині транзакції
+     */
+    public void saveToFile(Path file) throws IOException {
+        Objects.requireNonNull(file, "file");
+        requireNoTransaction("save");
+        AtomicFile.write(file, out -> save(out));
+    }
+
+    /** Читає книгу з файлу, записаного {@link #saveToFile(Path)}; див. {@link #load(InputStream)}. */
+    public static Workbook loadFromFile(Path file) throws IOException {
+        Objects.requireNonNull(file, "file");
+        try (InputStream in = Files.newInputStream(file)) {
+            return load(in);
+        }
+    }
+
+    /**
+     * Читає книгу, записану {@link #save}: значення обчислюються заново, журнал скасування порожній, версії відновлені.
+     * Потік не закривається.
+     *
+     * @throws SnapshotFormatException файл зіпсований; частково завантаженої книги не буває
+     */
+    public static Workbook load(InputStream in) throws IOException {
+        Objects.requireNonNull(in, "in");
+        String text;
+        try {
+            text = StandardCharsets.UTF_8.newDecoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .decode(ByteBuffer.wrap(in.readAllBytes())).toString();
+        } catch (CharacterCodingException bad) {
+            throw new SnapshotFormatException(SnapshotFormatException.Kind.MALFORMED_JSON, -1, "the file is not valid UTF-8");
+        }
+        WorkbookCodec.Data data = WorkbookCodec.decode(text, DEFAULT_SNAPSHOT_THRESHOLD);
+        OpenFormulaParser checker = new OpenFormulaParser();
+        for (String input : data.cells().values()) {
+            requireParsable(input, checker);
+        }
+        for (VersionStore.Entry entry : data.versions().entries()) {
+            entry.cells().values().forEach(input -> requireParsable(input, checker));
+            for (Edit change : entry.changes()) {
+                // before дорівнює тексту з попередньої версії, який уже перевірено; перевіряємо лише after
+                requireParsable(change.after(), checker);
+            }
+        }
+        Workbook book = new Workbook();
+        data.sheets().forEach(book::addSheet);
+        List<Edit> edits = new ArrayList<>();
+        data.cells().forEach((key, input) -> edits.add(new Edit(key, "", input)));
+        book.mutate("Load", Commit.NONE, () -> book.applyAll(edits));
+        book.versions.adopt(data.versions());
+        return book;
+    }
+
+    private static void requireParsable(String input, OpenFormulaParser checker) {
+        if (ParsedInput.classify(input, checker) instanceof ParsedInput.Invalid invalid) {
+            throw new SnapshotFormatException(SnapshotFormatException.Kind.INVALID_CONTENT, -1,
+                    "a stored formula does not parse: " + input + " (" + invalid.error().message() + ")");
+        }
     }
 
     /** Стан поточної мутації: що змінено, які значення були до неї і що ще треба перерахувати. */
     private static final class Transaction {
         final List<Edit> edits = new ArrayList<>();
-        final Map<CellKey, Value> before = new LinkedHashMap<>();
-        final Set<CellKey> pending = new LinkedHashSet<>();
+        final Map<CellRef, Value> before = new LinkedHashMap<>();
+        final Set<CellRef> pending = new LinkedHashSet<>();
         boolean failed;
     }
 
@@ -89,12 +204,15 @@ public final class Workbook {
         }
         sheets.put(name, new HashMap<>());
         areas.put(name, new UsedArea());
+        boolean added = false;
         try {
             mutate("Add sheet " + name, Commit.NONE, () -> tx.pending.addAll(graph.formulasReferencingSheet(name)));
-        } catch (RuntimeException failure) {
-            sheets.remove(name);
-            areas.remove(name);
-            throw failure;
+            added = true;
+        } finally {
+            if (!added) {
+                sheets.remove(name);
+                areas.remove(name);
+            }
         }
         return new Sheet(this, name);
     }
@@ -185,11 +303,13 @@ public final class Workbook {
      * Об'єднує все, що робить {@code action}, в одну операцію: один крок скасування, одна подія, значення
      * перераховуються разом (або раніше, якщо їх прочитати всередині). Виняток у {@code action} відкочує все.
      * Вкладена транзакція приєднується до зовнішньої.
+     *
+     * @return зафіксовані зміни; для вкладеної транзакції порожні — їх зафіксує зовнішня
      */
-    public void transaction(String label, Runnable action) {
+    public ChangeSet transaction(String label, Runnable action) {
         Objects.requireNonNull(label, "label");
         Objects.requireNonNull(action, "action");
-        mutate(label, Commit.RECORD, action::run);
+        return mutate(label, Commit.RECORD, action::run);
     }
 
     // ---- структурні операції (їх викликає Sheet)
@@ -211,15 +331,13 @@ public final class Workbook {
     }
 
     private ChangeSet structural(String label, Supplier<List<Edit>> plan, String sheet) {
-        boolean top = tx == null;
-        mutate(label, Commit.RECORD, () -> applyAll(plan.get()));
-        return top ? lastCommitted : new ChangeSet(List.of());
+        return mutate(label, Commit.RECORD, () -> applyAll(plan.get()));
     }
 
     /** Введений текст усіх непорожніх клітинок: те, з чого планують структурні зміни. */
-    private Map<CellKey, String> inputs() {
-        Map<CellKey, String> all = new LinkedHashMap<>();
-        sheets.forEach((name, cells) -> cells.forEach((address, cell) -> all.put(new CellKey(name, address), cell.input)));
+    Map<CellRef, String> inputs() {
+        Map<CellRef, String> all = new LinkedHashMap<>();
+        sheets.forEach((name, cells) -> cells.forEach((address, cell) -> all.put(new CellRef(name, address), cell.input)));
         return all;
     }
 
@@ -255,37 +373,46 @@ public final class Workbook {
         if (parsed instanceof ParsedInput.Invalid invalid) {
             return new SetCellResult.Rejected(invalid.error());
         }
-        CellKey key = new CellKey(sheet, address);
-        boolean top = tx == null;
-        mutate("Set " + key, Commit.RECORD, () -> apply(new Edit(key, inputOf(key), input)));
-        return new SetCellResult.Accepted(top ? lastCommitted : new ChangeSet(List.of()));
+        CellRef key = new CellRef(sheet, address);
+        boolean inside = tx != null;
+        ChangeSet changes = mutate("Set " + key, Commit.RECORD, () -> apply(new Edit(key, inputOf(key), input)));
+        return inside ? new SetCellResult.Deferred() : new SetCellResult.Accepted(changes);
     }
 
     // ---- ядро: транзакція, застосування змін, перерахунок, відкат
 
-    private void mutate(String label, Commit commit, Runnable body) {
-        boolean outermost = tx == null;
-        if (outermost) {
-            tx = new Transaction();
+    /**
+     * Виконує мутацію й повертає зафіксовані зміни (порожні для вкладеної: їх зафіксує зовнішня).
+     * Життєвий цикл явний: стан {@code tx != null} — це лише «мутація триває»; слухачі отримують подію вже після
+     * того, як транзакцію закрито, тож їхні виклики {@code setCell}, {@code undo} тощо — звичайні самостійні мутації.
+     * Відкат виконується, доки коміт не завершено, — для будь-якого збою, не лише для {@link RuntimeException}.
+     */
+    private ChangeSet mutate(String label, Commit commit, Runnable body) {
+        if (tx != null) {
+            body.run();
+            return new ChangeSet(List.of());
         }
+        tx = new Transaction();
+        ChangeSet changes;
+        boolean committed = false;
         try {
             body.run();
-            if (outermost) {
-                finish(label, commit);
-            }
-        } catch (RuntimeException failure) {
-            if (outermost) {
-                rollback();
-            }
-            throw failure;
+            changes = finish(label, commit);
+            committed = true;
         } finally {
-            if (outermost) {
+            try {
+                if (!committed) {
+                    rollback();
+                }
+            } finally {
                 tx = null;
             }
         }
+        deliver(changes);
+        return changes;
     }
 
-    private void finish(String label, Commit commit) {
+    private ChangeSet finish(String label, Commit commit) {
         flush();
         if (tx.failed) {
             throw new IllegalStateException("a failure inside the transaction was swallowed; changes are rolled back");
@@ -302,8 +429,7 @@ public final class Workbook {
             case REDO -> journal.markRedone();
             case NONE -> { }
         }
-        lastCommitted = changes;
-        notifyListeners(changes);
+        return changes;
     }
 
     private void applyAll(List<Edit> edits) {
@@ -313,9 +439,6 @@ public final class Workbook {
     }
 
     private void apply(Edit edit) {
-        if (edit.isNoop()) {
-            return;
-        }
         tx.before.putIfAbsent(edit.cell(), valueOf(edit.cell()));
         tx.edits.add(edit);
         tx.pending.add(edit.cell());
@@ -323,7 +446,7 @@ public final class Workbook {
     }
 
     /** Кладе вміст у клітинку й оновлює граф та використану область; значення лишається старим до перерахунку. */
-    private void install(CellKey key, String input) {
+    private void install(CellRef key, String input) {
         ParsedInput parsed = ParsedInput.classify(input, parser);
         Map<CellAddress, Cell> cells = sheets.get(key.sheet());
         UsedArea area = areas.get(key.sheet());
@@ -345,8 +468,8 @@ public final class Workbook {
             }
             case ParsedInput.Formula formula -> {
                 Value keep = old == null ? EmptyValue.INSTANCE : old.value;
-                cells.put(key.address(), new Cell(input, formula.parsed().ast(), keep));
-                graph.setFormula(key, DependencyExtractor.extract(formula.parsed().ast(), key.sheet()), formula.parsed().forceRecalc());
+                cells.put(key.address(), new Cell(input, formula.formula().ast(), keep));
+                graph.setFormula(key, DependencyExtractor.extract(formula.formula().ast(), key.sheet()), formula.formula().forceRecalc());
                 if (old == null) {
                     area.add(key.address());
                 }
@@ -359,11 +482,11 @@ public final class Workbook {
         if (tx.pending.isEmpty()) {
             return;
         }
-        List<CellKey> seeds = new ArrayList<>(tx.pending);
+        List<CellRef> seeds = new ArrayList<>(tx.pending);
         tx.pending.clear();
         try {
             recalculate(graph.plan(seeds));
-        } catch (RuntimeException failure) {
+        } catch (RuntimeException | Error failure) {
             tx.failed = true;
             throw failure;
         }
@@ -407,25 +530,42 @@ public final class Workbook {
         });
     }
 
-    private void notifyListeners(ChangeSet changes) {
+    /**
+     * Роздає подію слухачам. Мутація слухача породжує нову подію: вона стає в чергу й іде після поточної, тож кожен
+     * слухач бачить події в порядку фіксації, а рекурсії вглиб немає.
+     */
+    private void deliver(ChangeSet changes) {
         if (changes.isEmpty()) {
             return;
         }
-        for (ChangeListener listener : List.copyOf(listeners)) {
-            try {
-                listener.changed(changes);
-            } catch (RuntimeException failure) {
-                listenerFailures.accept(failure);
+        outbox.add(changes);
+        if (notifying) {
+            return;
+        }
+        notifying = true;
+        try {
+            while (!outbox.isEmpty()) {
+                ChangeSet next = outbox.poll();
+                for (ChangeListener listener : List.copyOf(listeners)) {
+                    try {
+                        listener.changed(next);
+                    } catch (RuntimeException failure) {
+                        listenerFailures.accept(failure);
+                    }
+                }
             }
+        } finally {
+            notifying = false;
+            outbox.clear();
         }
     }
 
-    private String inputOf(CellKey key) {
+    private String inputOf(CellRef key) {
         Cell cell = sheets.get(key.sheet()).get(key.address());
         return cell == null ? "" : cell.input;
     }
 
-    private Value valueOf(CellKey key) {
+    private Value valueOf(CellRef key) {
         Cell cell = sheets.get(key.sheet()).get(key.address());
         return cell == null ? EmptyValue.INSTANCE : cell.value;
     }
@@ -436,7 +576,7 @@ public final class Workbook {
         }
     }
 
-    private void requireNoTransaction(String what) {
+    void requireNoTransaction(String what) {
         if (tx != null) {
             throw new IllegalStateException(what + " is not allowed inside a transaction");
         }

@@ -1,13 +1,20 @@
 package formulaengine.eval.functions;
 
 import formulaengine.eval.Arg;
+import formulaengine.eval.Arg.RangeArg;
+import formulaengine.eval.Arg.Scalar;
 import formulaengine.eval.EvalContext;
 import formulaengine.parser.Ast;
+import formulaengine.value.Conversions;
 import formulaengine.value.ErrorValue;
+import formulaengine.value.NumberValue;
+import formulaengine.value.Value;
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.function.Function;
 
-/** SUM (6.16.61), AVERAGE (6.18.3), MIN (6.18.48), MAX (6.18.45), COUNT (6.13.6). */
+/** SUM (6.16.61), AVERAGE (6.18.3), MIN (6.18.48), MAX (6.18.45), COUNT (6.13.6), PRODUCT, MEDIAN, LARGE, SMALL. */
 final class Aggregates {
 
     private Aggregates() {
@@ -29,6 +36,69 @@ final class Aggregates {
 
     static Arg max(EvalContext ctx, List<Ast> args) {
         return aggregate(ctx, args, seq -> Results.number(seq.numbers.stream().mapToDouble(d -> d).max().orElse(0)));
+    }
+
+    /** PRODUCT: добуток чисел; без жодного числа — 0 (а не 1), як у LibreOffice. */
+    static Arg product(EvalContext ctx, List<Ast> args) {
+        return aggregate(ctx, args, seq -> {
+            if (seq.numbers.isEmpty()) {
+                return Results.number(0);
+            }
+            double product = 1;
+            for (double n : seq.numbers) {
+                product *= n;
+            }
+            return Results.number(product);
+        });
+    }
+
+    /** MEDIAN: середнє двох середніх за порядком чисел, якщо їх парна кількість; без чисел — #NUM!. */
+    static Arg median(EvalContext ctx, List<Ast> args) {
+        return aggregate(ctx, args, seq -> {
+            if (seq.numbers.isEmpty()) {
+                return Results.error(ErrorValue.NUM);
+            }
+            List<Double> sorted = new ArrayList<>(seq.numbers);
+            Collections.sort(sorted);
+            int middle = sorted.size() / 2;
+            return Results.number(sorted.size() % 2 == 1 ? sorted.get(middle) : (sorted.get(middle - 1) + sorted.get(middle)) / 2);
+        });
+    }
+
+    /** LARGE(Data; K): K-те за величиною число діапазону; K округлюється вниз, поза [1; кількість чисел] — #NUM!. */
+    static Arg large(EvalContext ctx, List<Ast> args) {
+        return kth(ctx, args, true);
+    }
+
+    /** SMALL(Data; K): K-те від найменшого число діапазону; K як у LARGE. */
+    static Arg small(EvalContext ctx, List<Ast> args) {
+        return kth(ctx, args, false);
+    }
+
+    private static Arg kth(EvalContext ctx, List<Ast> args, boolean fromTop) {
+        if (args.size() != 2) {
+            return Results.WRONG_ARITY;
+        }
+        Arg data = ctx.eval(args.get(0));
+        if (!(data instanceof RangeArg range)) {
+            return data instanceof Scalar scalar && scalar.value() instanceof ErrorValue error
+                    ? Results.error(error) : Results.error(ErrorValue.VALUE);
+        }
+        NumberSequence sequence = NumberSequence.ofRange(range);
+        if (sequence.firstError != null) {
+            return Results.error(sequence.firstError);
+        }
+        Value k = Conversions.toNumber(ctx.scalarOf(args.get(1)));
+        if (!(k instanceof NumberValue position)) {
+            return Results.of(k);
+        }
+        double rank = Math.floor(position.value());
+        if (rank < 1 || rank > sequence.numbers.size()) {
+            return Results.error(ErrorValue.NUM);
+        }
+        List<Double> sorted = new ArrayList<>(sequence.numbers);
+        Collections.sort(sorted);
+        return Results.number(sorted.get(fromTop ? sorted.size() - (int) rank : (int) rank - 1));
     }
 
     /** Єдина агрегація, що не поширює помилки: рахує лише числа. */

@@ -3,8 +3,8 @@ package formulaengine.workbook;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import formulaengine.graph.CellKey;
 import formulaengine.ref.CellAddress;
+import formulaengine.ref.CellRef;
 import formulaengine.ref.RangeAddress;
 import formulaengine.value.EmptyValue;
 import formulaengine.value.ErrorCode;
@@ -12,6 +12,7 @@ import formulaengine.value.ErrorValue;
 import formulaengine.value.NumberValue;
 import java.util.ArrayList;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
@@ -28,6 +29,11 @@ class StructuralTest {
         s.setCell("A1", "1");
         s.setCell("A2", "2");
         s.setCell("A3", "3");
+    }
+
+    @AfterEach
+    void valuesMatchRecalculationFromScratch() {
+        FromScratch.assertMatches(book);
     }
 
     private String in(Sheet sheet, String a1) {
@@ -133,8 +139,8 @@ class StructuralTest {
     @Test
     void insertionThatPushesACellOffTheGridIsRejectedAndChangesNothing() {
         s.setCell("A1048576", "last");
-        assertThatThrownBy(() -> s.insertRows(1, 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> s.insertColumns(1, 16384)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> s.insertRows(1, 1)).isInstanceOf(formulaengine.structure.GridFullException.class);
+        assertThatThrownBy(() -> s.insertColumns(1, 16384)).isInstanceOf(formulaengine.structure.GridFullException.class);
         assertThat(in(s, "A1048576")).isEqualTo("last");
         assertThat(in(s, "A1")).isEqualTo("1");
         assertThat(book.history()).hasSize(4);
@@ -222,7 +228,7 @@ class StructuralTest {
     void deletionMovesFormulasAndTheirDependentsAreRecalculatedOnce() {
         s.setCell("B3", "=[.A3]+1");
         s.setCell("C3", "=[.B3]+1");
-        List<CellKey> trace = new ArrayList<>();
+        List<CellRef> trace = new ArrayList<>();
         book.setTrace((cell, circular) -> trace.add(cell));
         s.deleteRows(1, 1);
         assertThat(in(s, "B2")).isEqualTo("=[.A2]+1");
@@ -368,12 +374,18 @@ class StructuralTest {
         s.setCell("A1048575", "x");
         s.insertRows(1, 1);                       // клітинка потрапляє рівно в останній рядок
         assertThat(in(s, "A1048576")).isEqualTo("x");
-        assertThatThrownBy(() -> s.insertRows(1048576, 1)).isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> s.insertRows(1, 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> s.insertRows(1048576, 1)).isInstanceOf(formulaengine.structure.GridFullException.class);
+        assertThatThrownBy(() -> s.insertRows(1, 1)).isInstanceOf(formulaengine.structure.GridFullException.class);
         s.setCell("A1048576", "");
         s.insertRows(1048576, 1);                 // нічого не лежить у зоні зсуву
         s.insertColumns(16384, 1);
-        assertThatThrownBy(() -> s.insertColumns(1, 16384)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> s.insertColumns(1, 16384)).isInstanceOf(formulaengine.structure.GridFullException.class);
+    }
+
+    @Test
+    void aFullGridIsNotAProgrammerError() {
+        s.setCell("A1048576", "x");
+        assertThatThrownBy(() -> s.insertRows(1, 1)).isNotInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
@@ -422,31 +434,45 @@ class StructuralTest {
         });
     }
 
+    private static CellRef ref(String address) {
+        return new CellRef("S", CellAddress.of(address));
+    }
+
     @Test
-    void operationResultsDescribeWhatChanged() {
+    void setCellReportsTheCellsWhoseValueChanged() {
         s.setCell("B1", "=SUM([.A1:.A3])");
-        s.setCell("C1", "=SUM([.A1:.B1])");
-        CellKey b1 = new CellKey("S", CellAddress.of("B1"));
-        SetCellResult.Accepted set = (SetCellResult.Accepted) s.setCell("A1", "10");
-        assertThat(set.changes().changes()).extracting(ChangeSet.Change::cell).contains(b1);
-        ChangeSet insert = s.insertRows(1, 1);
-        ChangeSet delete = s.deleteRows(1, 1);
-        ChangeSet insertColumns = s.insertColumns(1, 1);
-        ChangeSet deleteColumns = s.deleteColumns(1, 1);
-        assertThat(insert).isNotNull();
-        assertThat(delete).isNotNull();
-        assertThat(insertColumns).isNotNull();
-        assertThat(deleteColumns).isNotNull();
+        SetCellResult.Accepted set = Results.accepted(s.setCell("A1", "10"));
+        assertThat(set.changes().changes()).extracting(ChangeSet.Change::cell).contains(ref("B1"));
+    }
+
+    @Test
+    void deletingARowThatHeldASummedValueReportsTheChangedSums() {
         s.setCell("D1", "=SUM([.A1:.A3])");
         s.setCell("A2", "5");
-        ChangeSet removal = s.deleteRows(1, 1);
-        assertThat(removal.isEmpty()).isFalse();
-        ChangeSet columns = s.deleteColumns(1, 1);
-        assertThat(columns.isEmpty()).isFalse();
-        assertThat(s.insertColumns(1, 1).isEmpty()).isTrue(); // формул зсув не міняє значень
+        ChangeSet removal = s.deleteRows(2, 1);
+        assertThat(removal.changes()).extracting(ChangeSet.Change::cell).contains(ref("D1"));
+    }
+
+    @Test
+    void deletingAColumnThatHeldASummedValueReportsTheChangedSums() {
+        s.setCell("D1", "=SUM([.A1:.B1])");
+        s.setCell("B1", "5");
+        ChangeSet removal = s.deleteColumns(2, 1);
+        assertThat(removal.changes()).extracting(ChangeSet.Change::cell).contains(ref("D1"));
+    }
+
+    @Test
+    void insertingBlankRowsOrColumnsBeyondTheDataChangesNoValuesSoTheirChangeSetsAreEmpty() {
+        s.setCell("B1", "=SUM([.A1:.A3])");
+        assertThat(s.insertRows(100, 1).changes()).isEmpty();
+        assertThat(s.insertColumns(100, 1).changes()).isEmpty();
+    }
+
+    @Test
+    void structuralOperationsInsideATransactionReportNothingUntilItCommits() {
+        s.setCell("B1", "=SUM([.A1:.A3])");
         book.transaction("t", () -> {
-            SetCellResult.Accepted inside = (SetCellResult.Accepted) s.setCell("A1", "1");
-            assertThat(inside.changes().isEmpty()).isTrue();
+            assertThat(s.setCell("A1", "1")).isEqualTo(new SetCellResult.Deferred());
             assertThat(s.insertRows(1, 1).isEmpty()).isTrue();
             assertThat(s.deleteRows(1, 1).isEmpty()).isTrue();
         });
@@ -483,37 +509,142 @@ class StructuralTest {
                 .containsExactly("u", "v", "w", "u", "v", "w");
     }
 
+    /** Заповнює {@code target} формулою з {@code source} і повертає введений текст у {@code target}. */
+    private String filled(String source, String sourceInput, String target) {
+        s.setCell(source, sourceInput);
+        s.fill(RangeAddress.of(source), RangeAddress.of(target));
+        return in(s, target);
+    }
+
     @Test
-    void fillKeepsReferencesInsideTheGridAndBreaksThoseThatLeaveIt() {
-        s.setCell("B1", "=[.A1]");              // ліворуч до колонки A
-        s.fill(RangeAddress.of("B1"), RangeAddress.of("A1"));
-        assertThat(in(s, "A1")).isEqualTo("=[#REF!]");
-        s.setCell("B5", "=[.B5]+[.A6]");
-        s.fill(RangeAddress.of("B5"), RangeAddress.of("A5"));
-        assertThat(in(s, "A5")).isEqualTo("=[.A5]+[#REF!]");
+    void fillingLeftOffTheGridBreaksAReferenceToTheMissingColumn() {
+        assertThat(filled("B1", "=[.A1]", "A1")).isEqualTo("=[#REF!]");
+    }
 
-        s.setCell("B7", "=[.B8]");              // вгору до рядка 1 допустимо
-        s.setCell("B2", "=[.B1]");
-        s.fill(RangeAddress.of("B2"), RangeAddress.of("B1"));
-        assertThat(in(s, "B1")).isEqualTo("=[#REF!]");
-        s.setCell("C3", "=[.A2]");
-        s.fill(RangeAddress.of("C3"), RangeAddress.of("C2"));
-        assertThat(in(s, "C2")).isEqualTo("=[.A1]");
-        s.setCell("D3", "=[.B3]");
-        s.fill(RangeAddress.of("D3"), RangeAddress.of("C3"));
-        assertThat(in(s, "C3")).isEqualTo("=[.A3]");
+    @Test
+    void fillingLeftBreaksOnlyTheReferenceThatLeavesTheGrid() {
+        assertThat(filled("B5", "=[.B5]+[.A6]", "A5")).isEqualTo("=[.A5]+[#REF!]");
+    }
 
-        s.setCell("XFC1", "=[.XFD1]");          // праворуч: до останньої колонки
-        s.fill(RangeAddress.of("XFC1"), RangeAddress.of("XFD1"));
-        assertThat(in(s, "XFD1")).isEqualTo("=[#REF!]");
-        s.setCell("XFB2", "=[.XFC2]");
-        s.fill(RangeAddress.of("XFB2"), RangeAddress.of("XFC2"));
-        assertThat(in(s, "XFC2")).isEqualTo("=[.XFD2]");
+    @Test
+    void fillingUpOffTheGridBreaksAReferenceAboveRowOne() {
+        assertThat(filled("B2", "=[.B1]", "B1")).isEqualTo("=[#REF!]");
+    }
 
-        s.setCell("E1048574", "=[.E1048575]");  // вниз: до останнього рядка
-        s.fill(RangeAddress.of("E1048574"), RangeAddress.of("E1048575"));
-        assertThat(in(s, "E1048575")).isEqualTo("=[.E1048576]");
+    @Test
+    void fillingUpKeepsAReferenceThatStillLandsOnRowOne() {
+        assertThat(filled("C3", "=[.A2]", "C2")).isEqualTo("=[.A1]");
+    }
+
+    @Test
+    void fillingLeftKeepsAReferenceThatStillLandsOnColumnA() {
+        assertThat(filled("D3", "=[.B3]", "C3")).isEqualTo("=[.A3]");
+    }
+
+    @Test
+    void fillingRightOffTheLastColumnBreaksTheReference() {
+        assertThat(filled("XFC1", "=[.XFD1]", "XFD1")).isEqualTo("=[#REF!]");
+    }
+
+    @Test
+    void fillingRightKeepsAReferenceThatStillLandsOnTheLastColumn() {
+        assertThat(filled("XFB2", "=[.XFC2]", "XFC2")).isEqualTo("=[.XFD2]");
+    }
+
+    @Test
+    void fillingDownKeepsAReferenceThatStillLandsOnTheLastRow() {
+        assertThat(filled("E1048574", "=[.E1048575]", "E1048575")).isEqualTo("=[.E1048576]");
+    }
+
+    @Test
+    void fillingDownOffTheLastRowBreaksTheReference() {
+        s.setCell("E1048575", "=[.E1048576]");
         s.fill(RangeAddress.of("E1048575"), RangeAddress.of("E1048576"));
         assertThat(in(s, "E1048576")).isEqualTo("=[#REF!]");
+    }
+
+    @Test
+    void aCellInTheLastRowOfAnotherSheetDoesNotBlockInsertion() {
+        Sheet other = book.addSheet("F");
+        other.setCell("A1048576", "x");
+        other.setCell("XFD1", "y");
+        s.insertRows(1, 1);
+        s.insertColumns(1, 1);
+        assertThat(in(other, "A1048576")).isEqualTo("x");
+        assertThat(in(other, "XFD1")).isEqualTo("y");
+    }
+
+    @Test
+    void formulasThatAreNotAffectedKeepTheirOriginalText() {
+        s.setCell("B1", "=  [.A1]  +  1");
+        s.setCell("B2", "=[.A3]");
+        s.insertRows(3, 1);
+        assertThat(in(s, "B1")).isEqualTo(s.getCell("B1").input()).contains("  +  ");
+        assertThat(in(s, "B2")).isEqualTo("=[.A4]");
+    }
+
+    @Test
+    void anOperationThatChangesNothingLeavesNoUndoStep() {
+        Workbook empty = new Workbook();
+        Sheet blank = empty.addSheet("S");
+        assertThat(blank.insertRows(1, 1).isEmpty()).isTrue();
+        assertThat(blank.deleteColumns(2, 3).isEmpty()).isTrue();
+        assertThat(empty.canUndo()).isFalse();
+        assertThat(empty.history()).isEmpty();
+    }
+
+    @Test
+    void insideATransactionEveryOperationIsDeferredAndTheEventComesAtTheEnd() {
+        s.setCell("B1", "=[.A1]+1");
+        java.util.List<ChangeSet> events = new java.util.ArrayList<>();
+        book.subscribe(events::add);
+        book.transaction("t", () -> {
+            assertThat(s.setCell("A1", "10")).isEqualTo(new SetCellResult.Deferred());
+            assertThat(s.insertRows(1, 1).isEmpty()).isTrue();
+            assertThat(s.deleteRows(1, 1).isEmpty()).isTrue();
+            assertThat(events).isEmpty();
+        });
+        assertThat(events).hasSize(1);
+        assertThat(events.get(0).isEmpty()).isFalse();
+    }
+
+    @Test
+    void fillBreaksARangeWhenOnlyItsEndLeavesTheGrid() {
+        s.setCell("C1", "=SUM([.A1:.A1048576])");
+        s.setCell("D1", "=SUM([.A1:.A3])");
+        s.fill(RangeAddress.of("C1:D1"), RangeAddress.of("C2:D2"));
+        assertThat(in(s, "C2")).isEqualTo("=SUM([#REF!])");
+        assertThat(in(s, "D2")).isEqualTo("=SUM([.A2:.A4])");
+    }
+
+    @Test
+    void insertingAtTheLastRowDoesNotCountCellsBeforeThePosition() {
+        s.setCell("A1048575", "x");
+        s.insertRows(1048576, 3);                 // клітинка вище місця вставки не рухається
+        assertThat(in(s, "A1048575")).isEqualTo("x");
+        s.setCell("XFC1", "y");
+        s.insertColumns(16384, 5);
+        assertThat(in(s, "XFC1")).isEqualTo("y");
+    }
+
+    @Test
+    void thePlannersNeverListAnEditThatChangesNothing() {
+        java.util.Map<CellRef, String> inputs = new java.util.LinkedHashMap<>();
+        inputs.put(new CellRef("S", CellAddress.of("A1")), "1");
+        inputs.put(new CellRef("S", CellAddress.of("B1")), "=[.A1]");
+        inputs.put(new CellRef("S", CellAddress.of("C1")), "x");
+        assertThat(formulaengine.structure.StructuralEdits.insert(formulaengine.structure.Axis.ROW, "S", 5, 1, inputs)).isEmpty();
+        assertThat(formulaengine.structure.StructuralEdits.delete(formulaengine.structure.Axis.COLUMN, "S", 9, 1, inputs)).isEmpty();
+        assertThat(formulaengine.structure.StructuralEdits.fill("S", RangeAddress.of("A1:A1"), RangeAddress.of("A1:A1"), inputs)).isEmpty();
+        assertThat(formulaengine.structure.StructuralEdits.insert(formulaengine.structure.Axis.ROW, "S", 1, 1, inputs))
+                .allSatisfy(edit -> assertThat(edit.isNoop()).isFalse()).isNotEmpty();
+    }
+
+    @Test
+    void anInputThatDoesNotParseAnymoreIsAnInternalErrorNotASilentChange() {
+        java.util.Map<CellRef, String> inputs = new java.util.LinkedHashMap<>();
+        inputs.put(new CellRef("S", CellAddress.of("A1")), "=1+");
+        assertThatThrownBy(() -> formulaengine.structure.StructuralEdits.insert(formulaengine.structure.Axis.ROW, "S", 1, 1, inputs))
+                .isInstanceOf(IllegalStateException.class);
     }
 }

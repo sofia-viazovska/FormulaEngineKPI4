@@ -19,7 +19,7 @@ sealed interface ParsedInput {
     record Constant(Value value) implements ParsedInput {
     }
 
-    record Formula(ParseResult.Success parsed) implements ParsedInput {
+    record Formula(formulaengine.parser.Formula formula) implements ParsedInput {
     }
 
     record Invalid(ParseError error) implements ParsedInput {
@@ -33,7 +33,7 @@ sealed interface ParsedInput {
         }
         if (input.startsWith("=")) {
             return switch (parser.parse(input)) {
-                case ParseResult.Success success -> new Formula(success);
+                case ParseResult.Success success -> new Formula(success.formula());
                 case ParseResult.Failure failure -> new Invalid(failure.error());
             };
         }
