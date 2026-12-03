@@ -9,6 +9,7 @@ import formulaengine.graph.RecalcPlan;
 import formulaengine.journal.Edit;
 import formulaengine.journal.Journal;
 import formulaengine.journal.Operation;
+import formulaengine.parser.FormulaLimits;
 import formulaengine.parser.OpenFormulaParser;
 import formulaengine.persist.AtomicFile;
 import formulaengine.persist.SnapshotFormatException;
@@ -17,6 +18,7 @@ import formulaengine.ref.CellAddress;
 import formulaengine.ref.CellRef;
 import formulaengine.ref.RangeAddress;
 import formulaengine.structure.Axis;
+import formulaengine.structure.FormulaTooLongException;
 import formulaengine.structure.StructuralEdits;
 import formulaengine.value.EmptyValue;
 import formulaengine.value.ErrorCode;
@@ -67,6 +69,7 @@ public final class Workbook {
     private Consumer<RuntimeException> listenerFailures = failure -> { };
     private Transaction tx;
     private final ArrayDeque<ChangeSet> outbox = new ArrayDeque<>();
+    private boolean recalculating;
     private boolean notifying;
     private final Versions versions;
 
@@ -183,7 +186,50 @@ public final class Workbook {
         final List<Edit> edits = new ArrayList<>();
         final Map<CellRef, Value> before = new LinkedHashMap<>();
         final Set<CellRef> pending = new LinkedHashSet<>();
+        final List<String> addedSheets = new ArrayList<>();
         boolean failed;
+    }
+
+    /**
+     * Фаза книги. {@code IDLE}: нічого не триває. {@code MUTATING}: триває транзакція. {@code RECALCULATING}: у зміні
+     * йде перерахунок, під час якого працює {@link TraceListener}. {@code NOTIFYING}: транзакцію закрито, слухачі
+     * отримують події; їхні виклики — звичайні самостійні зміни.
+     */
+    private enum Phase { IDLE, MUTATING, RECALCULATING, NOTIFYING }
+
+    /** Види викликів, для яких таблиця {@link #policy} каже, що робити в кожній фазі. */
+    private enum Call { WRITE, HISTORY }
+
+    /** Що робить виклик у фазі: виконується сам, приєднується до зміни, що триває, або відхиляється. */
+    private enum Policy { RUN, JOIN, REFUSE }
+
+    private Phase phase() {
+        if (recalculating) {
+            return Phase.RECALCULATING;
+        }
+        if (tx != null) {
+            return Phase.MUTATING;
+        }
+        return notifying ? Phase.NOTIFYING : Phase.IDLE;
+    }
+
+    /**
+     * Єдина таблиця дозволів (DEV-26, DEV-28). Запис (клітинка, структурна правка, транзакція, аркуш, відновлення версії):
+     * сам виконується у фазах IDLE і NOTIFYING, приєднується до транзакції у MUTATING і відхиляється під час
+     * перерахунку. Історія й збереження (undo, redo, save, збереження версії): виконуються у IDLE і NOTIFYING і
+     * відхиляються всередині зміни. Читання дозволене завжди; під час перерахунку воно бачить ще не перераховані значення.
+     */
+    private Policy policy(Call call) {
+        return switch (phase()) {
+            case IDLE, NOTIFYING -> Policy.RUN;
+            case MUTATING -> call == Call.WRITE ? Policy.JOIN : Policy.REFUSE;
+            case RECALCULATING -> Policy.REFUSE;
+        };
+    }
+
+    private void refuse(String what) {
+        throw new IllegalStateException(what + " is not allowed " + (phase() == Phase.RECALCULATING
+                ? "while the workbook is recalculating (a trace listener may only read)" : "inside a transaction"));
     }
 
     /** Що робити з журналом, коли мутація вдалась. */
@@ -193,7 +239,11 @@ public final class Workbook {
 
     /**
      * Додає аркуш. Формули, що посилались на цю назву, до цього давали {@code #REF!} і тепер перераховуються.
-     * Додавання аркуша не входить у журнал: скасувати його не можна.
+     * Додавання аркуша не входить у журнал: скасувати його не можна. Якщо транзакцію, що додала аркуш, відкочено,
+     * аркуш зникає разом з її змінами (DEV-26).
+     *
+     * Дескриптор {@link Sheet} аркуша, що зник після відкоту, лишається об'єктом, але кожен його виклик кидає
+     * {@link IllegalArgumentException} («no such sheet»), так само як {@link #sheet(String)} для невідомого імені.
      *
      * @throws IllegalArgumentException порожнє або вже зайняте ім'я
      */
@@ -202,18 +252,12 @@ public final class Workbook {
         if (name.isEmpty() || sheets.containsKey(name)) {
             throw new IllegalArgumentException("invalid or duplicate sheet name: '" + name + "'");
         }
-        sheets.put(name, new HashMap<>());
-        areas.put(name, new UsedArea());
-        boolean added = false;
-        try {
-            mutate("Add sheet " + name, Commit.NONE, () -> tx.pending.addAll(graph.formulasReferencingSheet(name)));
-            added = true;
-        } finally {
-            if (!added) {
-                sheets.remove(name);
-                areas.remove(name);
-            }
-        }
+        mutate("Add sheet " + name, Commit.NONE, () -> {
+            sheets.put(name, new HashMap<>());
+            areas.put(name, new UsedArea());
+            tx.addedSheets.add(name);
+            tx.pending.addAll(graph.formulasReferencingSheet(name));
+        });
         return new Sheet(this, name);
     }
 
@@ -239,6 +283,7 @@ public final class Workbook {
         return () -> listeners.remove(listener);
     }
 
+    /** Підключає діагностику порядку обчислення (або {@code null}, щоб вимкнути). Див. {@link TraceListener}. */
     public void setTrace(TraceListener trace) {
         this.trace = trace;
     }
@@ -315,23 +360,37 @@ public final class Workbook {
     // ---- структурні операції (їх викликає Sheet)
 
     ChangeSet insert(Axis axis, String sheet, int at, int count) {
+        requireSheet(sheet);
         return structural("Insert " + count + (axis == Axis.ROW ? " row(s) at " : " column(s) at ") + at,
                 () -> StructuralEdits.insert(axis, sheet, at, count, inputs()), sheet);
     }
 
     ChangeSet delete(Axis axis, String sheet, int at, int count) {
+        requireSheet(sheet);
         return structural("Delete " + count + (axis == Axis.ROW ? " row(s) at " : " column(s) at ") + at,
                 () -> StructuralEdits.delete(axis, sheet, at, count, inputs()), sheet);
     }
 
     ChangeSet fill(String sheet, RangeAddress source, RangeAddress target) {
+        requireSheet(sheet);
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(target, "target");
         return structural("Fill " + target, () -> StructuralEdits.fill(sheet, source, target, inputs()), sheet);
     }
 
     private ChangeSet structural(String label, Supplier<List<Edit>> plan, String sheet) {
-        return mutate(label, Commit.RECORD, () -> applyAll(plan.get()));
+        return mutate(label, Commit.RECORD, () -> applyAll(requireStorable(plan.get())));
+    }
+
+    /** Переписана формула має лишатися в межах розбору: інакше її не можна було б ні перечитати, ні завантажити (DEV-06). */
+    private static List<Edit> requireStorable(List<Edit> edits) {
+        for (Edit edit : edits) {
+            if (edit.after().length() > FormulaLimits.MAX_FORMULA_LENGTH) {
+                throw new FormulaTooLongException("the edit would rewrite " + edit.cell() + " to " + edit.after().length()
+                        + " characters, over the limit of " + FormulaLimits.MAX_FORMULA_LENGTH);
+            }
+        }
+        return edits;
     }
 
     /** Введений текст усіх непорожніх клітинок: те, з чого планують структурні зміни. */
@@ -344,6 +403,7 @@ public final class Workbook {
     // ---- читання
 
     CellView view(String sheet, CellAddress address) {
+        requireSheet(sheet);
         if (tx != null) {
             flush(); // усередині транзакції значення можуть бути ще не перераховані
         }
@@ -353,6 +413,7 @@ public final class Workbook {
 
     /** Усі непорожні клітинки аркуша, рядок за рядком. */
     Map<CellAddress, CellView> cells(String sheet) {
+        requireSheet(sheet);
         if (tx != null) {
             flush();
         }
@@ -369,6 +430,7 @@ public final class Workbook {
     // ---- запис клітинки
 
     SetCellResult setCell(String sheet, CellAddress address, String input) {
+        requireSheet(sheet);
         ParsedInput parsed = ParsedInput.classify(input, parser);
         if (parsed instanceof ParsedInput.Invalid invalid) {
             return new SetCellResult.Rejected(invalid.error());
@@ -388,8 +450,16 @@ public final class Workbook {
      * Відкат виконується, доки коміт не завершено, — для будь-якого збою, не лише для {@link RuntimeException}.
      */
     private ChangeSet mutate(String label, Commit commit, Runnable body) {
+        if (policy(Call.WRITE) == Policy.REFUSE) {
+            refuse(label);
+        }
         if (tx != null) {
-            body.run();
+            try {
+                body.run();
+            } catch (RuntimeException | Error failure) {
+                tx.failed = true; // збій вкладеної частини валить зовнішню транзакцію: вона відкотиться й кине виняток (DEV-26)
+                throw failure;
+            }
             return new ChangeSet(List.of());
         }
         tx = new Transaction();
@@ -493,6 +563,15 @@ public final class Workbook {
     }
 
     private void recalculate(RecalcPlan plan) {
+        recalculating = true;
+        try {
+            evaluate(plan);
+        } finally {
+            recalculating = false;
+        }
+    }
+
+    private void evaluate(RecalcPlan plan) {
         for (RecalcPlan.Step step : plan.steps()) {
             Cell cell = sheets.get(step.cell().sheet()).get(step.cell().address());
             tx.before.putIfAbsent(step.cell(), cell.value);
@@ -528,6 +607,10 @@ public final class Workbook {
                 cell.value = value;
             }
         });
+        for (int i = tx.addedSheets.size() - 1; i >= 0; i--) {
+            sheets.remove(tx.addedSheets.get(i));
+            areas.remove(tx.addedSheets.get(i));
+        }
     }
 
     /**
@@ -576,9 +659,10 @@ public final class Workbook {
         }
     }
 
+    /** Виклики історії й збереження: дозволені лише поза зміною, що триває (таблиця {@link #policy}). */
     void requireNoTransaction(String what) {
-        if (tx != null) {
-            throw new IllegalStateException(what + " is not allowed inside a transaction");
+        if (policy(Call.HISTORY) == Policy.REFUSE) {
+            refuse(what);
         }
     }
 
@@ -612,6 +696,9 @@ public final class Workbook {
         @Override
         public List<Value> read(String sheet, RangeAddress range) {
             Map<CellAddress, Cell> cells = sheets.get(resolve(sheet));
+            if (range.cellCount() > CellReader.MAX_RANGE_CELLS) {
+                throw new formulaengine.eval.RangeTooLargeException(range.cellCount());
+            }
             List<Value> values = new ArrayList<>((int) Math.min(range.cellCount(), 1 << 16));
             for (int row = range.topLeft().row(); row <= range.bottomRight().row(); row++) {
                 for (int column = range.topLeft().column(); column <= range.bottomRight().column(); column++) {

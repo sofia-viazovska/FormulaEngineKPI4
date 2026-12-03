@@ -15,8 +15,9 @@ import java.util.function.Predicate;
  * Якщо решта тексту читається як число, порівнюються числові клітинки, інакше — текстові (без урахування регістру,
  * весь вміст клітинки: HOST-SEARCH-CRITERIA-MUST-APPLY-TO-WHOLE-CELL; регулярних виразів і шаблонів немає).
  * Оператор {@code <>} збігається з усім, що не дорівнює значенню, зокрема з порожніми клітинками. Порожній текст
- * (критерій {@code ""} або {@code "="}) збігається з порожніми клітинками, а {@code "<>"} — з усіма непорожніми
- * (DEV-37, як у LibreOffice).
+ * у критерії має три значення (DEV-37, перевірено на LibreOffice): {@code ""} без оператора збігається з порожньою
+ * клітинкою і з клітинкою, що містить порожній текст; {@code "="} — лише з порожньою клітинкою; {@code "<>"} — з усім,
+ * що не є порожньою клітинкою, тож порожній текст рахується значенням, як у COUNTA.
  */
 final class Criterion {
 
@@ -47,7 +48,7 @@ final class Criterion {
     }
 
     private static Criterion ofText(String text) {
-        String operator = "=";
+        String operator = "";
         String rest = text;
         for (String candidate : new String[] {"<=", ">=", "<>", "<", ">", "="}) {
             if (text.startsWith(candidate)) {
@@ -57,15 +58,23 @@ final class Criterion {
             }
         }
         OptionalDouble number = NumberText.parse(rest);
-        return number.isPresent() ? numeric(operator, number.getAsDouble()) : textual(operator, rest);
+        if (number.isPresent()) {
+            return numeric(operator.isEmpty() ? "=" : operator, number.getAsDouble());
+        }
+        return textual(operator, rest);
     }
 
     private static Criterion numeric(String operator, double target) {
         return new Criterion(cell -> {
-            if (!(cell instanceof NumberValue n)) {
+            double number;
+            if (cell instanceof NumberValue n) {
+                number = n.value();
+            } else if (cell instanceof LogicalValue l) {
+                number = l.value() ? 1 : 0; // логічне значення — число з форматом (як у LibreOffice)
+            } else {
                 return operator.equals("<>");
             }
-            return test(operator, Double.compare(n.value(), target));
+            return test(operator, Double.compare(number, target));
         });
     }
 
@@ -73,21 +82,23 @@ final class Criterion {
         if (target.isEmpty()) {
             return emptyText(operator);
         }
+        String comparator = operator.isEmpty() ? "=" : operator;
         return new Criterion(cell -> {
             if (!(cell instanceof TextValue t)) {
-                return operator.equals("<>");
+                return comparator.equals("<>");
             }
-            return test(operator, Comparison.compare(t, new TextValue(target)));
+            return test(comparator, Comparison.compare(t, new TextValue(target)));
         });
     }
 
-    /** Критерій «порожньо»: порожня клітинка й порожній текст; будь-який оператор крім {@code =}/{@code <>} нічого не обирає. */
+    /** Критерій з порожнім текстом після оператора; значення кожного запису описані в Javadoc класу. */
     private static Criterion emptyText(String operator) {
         return new Criterion(cell -> {
-            boolean empty = cell instanceof EmptyValue || cell instanceof TextValue t && t.value().isEmpty();
+            boolean emptyCell = cell instanceof EmptyValue;
             return switch (operator) {
-                case "=" -> empty;
-                case "<>" -> !empty;
+                case "" -> emptyCell || cell instanceof TextValue t && t.value().isEmpty();
+                case "=" -> emptyCell;
+                case "<>" -> !emptyCell;
                 default -> false;
             };
         });

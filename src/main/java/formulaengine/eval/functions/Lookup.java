@@ -5,11 +5,15 @@ import formulaengine.eval.Arg.RangeArg;
 import formulaengine.eval.Arg.Scalar;
 import formulaengine.eval.EvalContext;
 import formulaengine.parser.Ast;
+import formulaengine.ref.CellAddress;
+import formulaengine.ref.RangeAddress;
 import formulaengine.value.Comparison;
 import formulaengine.value.Conversions;
+import formulaengine.value.EmptyValue;
 import formulaengine.value.ErrorValue;
 import formulaengine.value.LogicalValue;
 import formulaengine.value.NumberValue;
+import formulaengine.value.TextValue;
 import formulaengine.value.Value;
 import java.util.List;
 import java.util.OptionalInt;
@@ -60,7 +64,7 @@ final class Lookup {
             }
             sorted = l.value();
         }
-        OptionalInt row = sorted ? findSorted(table, key) : findExact(table, key);
+        OptionalInt row = sorted ? findSorted(table, key) : findExact(table, exactKey(key));
         if (row.isEmpty()) {
             return Results.error(ErrorValue.NA);
         }
@@ -100,8 +104,10 @@ final class Lookup {
         if (row > range.height() || column > range.width()) {
             return Results.error(ErrorValue.REF);
         }
-        return Results.of(range.valueAt(range.address().topLeft().column() + (int) column - 1,
-                range.address().topLeft().row() + (int) row - 1));
+        // результат — посилання на клітинку, а не її значення: SUM(INDEX(...)) пропускає текст так само, як SUM(клітинка)
+        CellAddress cell = new CellAddress(range.address().topLeft().column() + (int) column - 1,
+                range.address().topLeft().row() + (int) row - 1);
+        return new RangeArg(range.sheet(), new RangeAddress(cell, cell), range.extent(), range.reader());
     }
 
     static Arg match(EvalContext ctx, List<Ast> args) {
@@ -134,7 +140,7 @@ final class Lookup {
         for (int position = 1; position <= length; position++) {
             Value cell = range.valueAt(range.address().topLeft().column() + (vertical ? 0 : position - 1),
                     range.address().topLeft().row() + (vertical ? position - 1 : 0));
-            OptionalInt c = Comparison.compareSameType(cell, key);
+            OptionalInt c = Comparison.compareSameType(cell, exactKey(key));
             if (c.isEmpty()) {
                 continue;
             }
@@ -149,6 +155,11 @@ final class Lookup {
             }
         }
         return found == 0 ? Results.error(ErrorValue.NA) : Results.number(found);
+    }
+
+    /** Порожній ключ пошуку читається як порожній текст і знаходить клітинку з {@code =""} (DEV-58, як у LibreOffice). */
+    private static Value exactKey(Value key) {
+        return key instanceof EmptyValue ? new TextValue("") : key;
     }
 
     /** Аргумент мав бути діапазоном: помилка зі скаляра проходить далі, інше — {@code #VALUE!}. */

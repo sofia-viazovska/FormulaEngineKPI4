@@ -86,7 +86,14 @@ public final class FormulaEvaluator implements Evaluator {
 
         private Arg call(Ast.Call call) {
             Optional<Function> function = FunctionRegistry.find(call.name());
-            return function.isPresent() ? function.get().call(this, call.args()) : new Scalar(ErrorValue.NAME);
+            if (function.isEmpty()) {
+                return new Scalar(ErrorValue.NAME);
+            }
+            try {
+                return function.get().call(this, call.args());
+            } catch (RangeTooLargeException tooLarge) {
+                return new Scalar(ErrorValue.VALUE); // виклик функції дає помилку, яку охоплююча ISERROR може перехопити
+            }
         }
 
         private Value unary(Ast.Unary u) {
@@ -137,7 +144,11 @@ public final class FormulaEvaluator implements Evaluator {
                 return a;
             }
             Value b = Conversions.toText(right);
-            return b instanceof TextValue tb ? new TextValue(ta.value() + tb.value()) : b;
+            if (!(b instanceof TextValue tb)) {
+                return b;
+            }
+            long length = (long) TextValue.length(ta.value()) + TextValue.length(tb.value());
+            return TextValue.fits(length) ? new TextValue(ta.value() + tb.value()) : ErrorValue.VALUE;
         }
 
         private static Value arithmetic(Ast.BinaryOp op, Value left, Value right) {

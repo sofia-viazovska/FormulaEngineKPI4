@@ -58,8 +58,8 @@ public final class VersionStore {
      */
     public VersionId save(String name, Map<CellRef, String> state) {
         Objects.requireNonNull(name, "name");
-        if (name.isEmpty()) {
-            throw new IllegalArgumentException("version name cannot be empty");
+        if (name.isBlank()) {
+            throw new IllegalArgumentException("version name cannot be blank");
         }
         Map<CellRef, String> copy = sorted(state);
         VersionId id = new VersionId(entries.size() + 1);

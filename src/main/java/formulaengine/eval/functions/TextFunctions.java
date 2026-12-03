@@ -13,8 +13,6 @@ import java.util.Locale;
 /** LEFT (6.20.12), RIGHT, MID, LEN (6.20.13), UPPER, LOWER, FIND, SUBSTITUTE, TRIM, EXACT, REPT. Довжина й позиції рахуються в символах Unicode, а не в байтах. */
 final class TextFunctions {
 
-    private static final int MAX_TEXT_LENGTH = 32_767;
-
     private TextFunctions() {
     }
 
@@ -174,6 +172,16 @@ final class TextFunctions {
         if (old.isEmpty()) {
             return Results.of(parts[0]);
         }
+        // довжина результату відома до побудови: кількість замін помножена на різницю довжин (DEV-53)
+        long matches = 0;
+        for (int at = text.indexOf(old); at >= 0; at = text.indexOf(old, at + old.length())) {
+            matches++;
+        }
+        long replaced = instance == 0 ? matches : (instance <= matches ? 1 : 0);
+        long length = TextValue.length(text) + replaced * ((long) TextValue.length(parts[2].value()) - TextValue.length(old));
+        if (!TextValue.fits(length)) {
+            return Results.error(formulaengine.value.ErrorValue.VALUE);
+        }
         StringBuilder result = new StringBuilder();
         int position = 0;
         int seen = 0;
@@ -213,7 +221,7 @@ final class TextFunctions {
             return Results.of(times);
         }
         double count = Math.floor(n.value());
-        if (count < 0 || count * t.value().length() > MAX_TEXT_LENGTH) {
+        if (count < 0 || !TextValue.fits((long) Math.min(count, Integer.MAX_VALUE) * TextValue.length(t.value()))) {
             return Results.error(formulaengine.value.ErrorValue.VALUE);
         }
         return Results.of(new TextValue(t.value().repeat((int) count)));
@@ -249,6 +257,6 @@ final class TextFunctions {
         if (!(text instanceof TextValue t)) {
             return Results.of(text);
         }
-        return Results.of(new TextValue(upper ? t.value().toUpperCase(Locale.ROOT) : t.value().toLowerCase(Locale.ROOT)));
+        return Results.of(TextValue.computed(upper ? t.value().toUpperCase(Locale.ROOT) : t.value().toLowerCase(Locale.ROOT)));
     }
 }

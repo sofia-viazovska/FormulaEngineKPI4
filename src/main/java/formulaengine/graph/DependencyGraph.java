@@ -32,8 +32,26 @@ public final class DependencyGraph {
     private final Set<CellRef> forced = new LinkedHashSet<>();
     /** Залежності від окремих клітинок: клітинка → формули, що її читають. */
     private final Map<CellRef, Set<CellRef>> pointDependents = new HashMap<>();
-    /** Залежності від діапазонів: аркуш → діапазон → формули. Пошук перебирає діапазони аркуша лінійно. */
+    /** Залежності від діапазонів: аркуш → діапазон → формули. */
     private final Map<String, Map<RangeAddress, Set<CellRef>>> rangeDependents = new HashMap<>();
+    /** Для кожного аркуша — індекс діапазонів за рядками: клітинку не звіряють з усіма діапазонами аркуша. */
+    private final Map<String, RangeIndex> rangeIndexes = new HashMap<>();
+    private long rangesExamined;
+
+    /**
+     * Скільки записів тримають індекси залежностей. Порожній граф не тримає жодного: після зняття останньої формули
+     * не лишається порожніх множин (витоку пам'яті). Потрібен для тесту цього інваріанта.
+     */
+    int retainedEntries() {
+        int count = precedents.size() + forced.size() + pointDependents.size() + rangeDependents.size() + rangeIndexes.size();
+        for (Map<RangeAddress, Set<CellRef>> ranges : rangeDependents.values()) {
+            count += ranges.size();
+        }
+        for (RangeIndex index : rangeIndexes.values()) {
+            count += index.nodes.size() + index.order.size();
+        }
+        return count;
+    }
 
     /**
      * Реєструє формулу, замінюючи її попередні залежності.
@@ -83,15 +101,27 @@ public final class DependencyGraph {
         if (direct != null) {
             result.addAll(direct);
         }
-        Map<RangeAddress, Set<CellRef>> ranges = rangeDependents.get(cell.sheet());
+        RangeIndex ranges = rangeIndexes.get(cell.sheet());
         if (ranges != null) {
-            for (Map.Entry<RangeAddress, Set<CellRef>> entry : ranges.entrySet()) {
-                if (entry.getKey().contains(cell.address())) {
-                    result.addAll(entry.getValue());
-                }
+            Map<RangeAddress, Set<CellRef>> dependents = rangeDependents.get(cell.sheet());
+            // порядок — за появою діапазону в графі, як було б при переборі всіх діапазонів аркуша
+            for (RangeAddress range : ranges.containing(cell.address(), this)) {
+                result.addAll(dependents.get(range));
             }
         }
         return result;
+    }
+
+    /**
+     * Скільки діапазонів перевірено на належність клітинки відтоді, як лічильник скинуто. Це міра роботи пошуку залежних:
+     * правка клітинки, яку читає одна формула, не повинна перевіряти діапазони, що її не охоплюють.
+     */
+    public long rangesExamined() {
+        return rangesExamined;
+    }
+
+    public void resetRangesExamined() {
+        rangesExamined = 0;
     }
 
     /** Формули, що посилаються на аркуш з цим іменем (навіть якщо його ще немає). */
@@ -216,8 +246,14 @@ public final class DependencyGraph {
             CellRef key = new CellRef(dependency.sheet(), dependency.range().topLeft());
             return pointDependents.computeIfAbsent(key, k -> new LinkedHashSet<>());
         }
-        return rangeDependents.computeIfAbsent(dependency.sheet(), s -> new LinkedHashMap<>())
-                .computeIfAbsent(dependency.range(), r -> new LinkedHashSet<>());
+        Map<RangeAddress, Set<CellRef>> ranges = rangeDependents.computeIfAbsent(dependency.sheet(), s -> new LinkedHashMap<>());
+        Set<CellRef> dependents = ranges.get(dependency.range());
+        if (dependents == null) {
+            dependents = new LinkedHashSet<>();
+            ranges.put(dependency.range(), dependents);
+            rangeIndexes.computeIfAbsent(dependency.sheet(), s -> new RangeIndex()).add(dependency.range());
+        }
+        return dependents;
     }
 
     private void unindex(Dependency dependency, CellRef formula) {
@@ -235,9 +271,89 @@ public final class DependencyGraph {
         set.remove(formula);
         if (set.isEmpty()) {
             ranges.remove(dependency.range());
+            RangeIndex indexOfSheet = rangeIndexes.get(dependency.sheet());
+            indexOfSheet.remove(dependency.range());
             if (ranges.isEmpty()) {
                 rangeDependents.remove(dependency.sheet());
+                rangeIndexes.remove(dependency.sheet());
             }
+        }
+    }
+
+    /**
+     * Індекс діапазонів одного аркуша: сегментне дерево над рядками (2^20 рядків сітки). Діапазон лежить у O(log n)
+     * вузлах, що його покривають, а пошук діапазонів, які містять клітинку, проходить один шлях від кореня до листа,
+     * тож перевіряються лише діапазони, що охоплюють її рядок, а не всі діапазони аркуша.
+     */
+    private static final class RangeIndex {
+
+        private static final int LEAVES = 1 << 20;
+
+        private final Map<Integer, Set<RangeAddress>> nodes = new HashMap<>();
+        private final Map<RangeAddress, Long> order = new HashMap<>();
+        private long next;
+
+        void add(RangeAddress range) {
+            order.put(range, next++);
+            cover(1, 1, LEAVES, range.topLeft().row(), range.bottomRight().row(), range, true);
+        }
+
+        void remove(RangeAddress range) {
+            order.remove(range);
+            cover(1, 1, LEAVES, range.topLeft().row(), range.bottomRight().row(), range, false);
+        }
+
+        private void cover(int node, int from, int to, int first, int last, RangeAddress range, boolean add) {
+            if (last < from || to < first) {
+                return;
+            }
+            if (first <= from && to <= last) {
+                if (add) {
+                    nodes.computeIfAbsent(node, n -> new HashSet<>()).add(range);
+                } else {
+                    Set<RangeAddress> set = nodes.get(node);
+                    set.remove(range);
+                    if (set.isEmpty()) {
+                        nodes.remove(node);
+                    }
+                }
+                return;
+            }
+            int middle = (from + to) >>> 1;
+            cover(2 * node, from, middle, first, last, range, add);
+            cover(2 * node + 1, middle + 1, to, first, last, range, add);
+        }
+
+        /** Діапазони, що містять адресу, у порядку, в якому їх додано. */
+        List<RangeAddress> containing(formulaengine.ref.CellAddress address, DependencyGraph owner) {
+            List<RangeAddress> found = new ArrayList<>();
+            int node = 1;
+            int from = 1;
+            int to = LEAVES;
+            while (true) {
+                Set<RangeAddress> here = nodes.get(node);
+                if (here != null) {
+                    for (RangeAddress range : here) {
+                        owner.rangesExamined++;
+                        if (range.contains(address)) {
+                            found.add(range);
+                        }
+                    }
+                }
+                if (from == to) {
+                    break;
+                }
+                int middle = (from + to) >>> 1;
+                if (address.row() <= middle) {
+                    node = 2 * node;
+                    to = middle;
+                } else {
+                    node = 2 * node + 1;
+                    from = middle + 1;
+                }
+            }
+            found.sort(java.util.Comparator.comparingLong(order::get));
+            return found;
         }
     }
 

@@ -8,6 +8,7 @@ import formulaengine.value.ErrorValue;
 import formulaengine.value.NumberValue;
 import formulaengine.value.Value;
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.util.List;
 
@@ -15,6 +16,10 @@ import java.util.List;
 final class MathFunctions {
 
     private static final int MAX_DIGITS = 400;
+    private static final int SIGNIFICANT_DIGITS = 15;
+    private static final double UNRESOLVABLE_QUOTIENT = 1e15;
+    private static final double EXACT_FLOOR_LIMIT = 2199023255552.0; // 2^41: вище цього INT не округлює до 15 цифр
+    private static final double EXACT_INTEGERS = 9007199254740992.0; // 2^53: до цієї межі кожне ціле подвійної точності точне
 
     private MathFunctions() {
     }
@@ -56,21 +61,36 @@ final class MathFunctions {
             if (!(d instanceof NumberValue dn)) {
                 return Results.of(d);
             }
-            digits = Math.floor(dn.value());
+            digits = dn.value();
         }
+        // дробова частина кількості знаків відкидається до нуля (приведення double до int робить саме це), як у LibreOffice;
         // за межами ±400 знаків результат не залежить від кількості: число лишається як є або стає 0
         int scale = (int) Math.max(-MAX_DIGITS, Math.min(MAX_DIGITS, digits));
-        BigDecimal rounded = BigDecimal.valueOf(number.value()).setScale(scale, mode);
-        return Results.number(rounded.doubleValue());
+        BigDecimal decimal = decimalOf(number.value());
+        if (decimal.scale() <= scale) {
+            return Results.number(number.value()); // округлення не змінило б жодного з 15 значущих розрядів
+        }
+        return Results.number(decimal.setScale(scale, mode).doubleValue());
     }
 
-    /** INT: найближче ціле вниз (до від'ємної нескінченності), тож INT(-1.5) = -2. */
+    /**
+     * INT: найближче ціле вниз (до від'ємної нескінченності), тож INT(-1.5) = -2. Як і ROUND*, рахується над десятковим
+     * записом з 15 значущих цифр (DEV-65): {@code INT(4.35*100)} = 435, а не 434, бо 4.35*100 у double — 434.99999999999994.
+     * Для чисел за модулем понад 2^41 (там 15 цифр не лишають дробової частини) береться точна підлога, як у LibreOffice.
+     */
     static Arg integer(EvalContext ctx, List<Ast> args) {
         if (args.size() != 1) {
             return Results.WRONG_ARITY;
         }
         Value x = Conversions.toNumber(ctx.scalarOf(args.get(0)));
-        return x instanceof NumberValue n ? Results.number(Math.floor(n.value())) : Results.of(x);
+        if (!(x instanceof NumberValue n)) {
+            return Results.of(x);
+        }
+        double value = n.value();
+        if (Math.abs(value) > EXACT_FLOOR_LIMIT) {
+            return Results.number(Math.floor(value));
+        }
+        return Results.number(decimalOf(value).setScale(0, RoundingMode.FLOOR).doubleValue());
     }
 
     /** SQRT: квадратний корінь; від'ємне число — #NUM!. */
@@ -101,21 +121,28 @@ final class MathFunctions {
         if (divisor.value() == 0) {
             return Results.error(ErrorValue.DIV0);
         }
-        // за визначенням у специфікації: a - b * ЦІЛА_ЧАСТИНА(a / b); частка округлюється до 15 значущих цифр (DEV-38),
-        // щоб MOD(1; 0.1) було 0, а не 0.09999999999999995
-        double quotient = dividend.value() / divisor.value();
-        double r = dividend.value() - divisor.value() * Math.floor(approximate(quotient));
-        if (Double.isNaN(r) || Double.isInfinite(r)) {
-            return Results.error(ErrorValue.NUM);
+        // за визначенням у специфікації: a - b * ЦІЛА_ЧАСТИНА(a / b), але в десятковому записі з 15 значущих цифр (DEV-38):
+        // MOD(0.3; 0.1) дорівнює 0, а не -5.55E-17, і результат має знак дільника
+        double x = dividend.value();
+        double y = divisor.value();
+        if (x == Math.rint(x) && y == Math.rint(y) && Math.abs(x) < EXACT_INTEGERS && Math.abs(y) < EXACT_INTEGERS) {
+            return Results.number(Math.floorMod((long) x, (long) y)); // цілі до 2^53 точні (16 цифр не вміщуються в десяткові 15)
         }
-        return Results.number(r);
+        double quotient = x / y;
+        if (Double.isInfinite(quotient)) {
+            return Results.error(ErrorValue.VALUE); // обидва операнди скінченні й дільник не нуль, тож NaN неможливий; LibreOffice дає #VALUE!
+        }
+        if (Math.abs(quotient) >= UNRESOLVABLE_QUOTIENT) {
+            return Results.number(0); // у частці вже немає дробових розрядів, остача невизначена; LibreOffice дає 0
+        }
+        BigDecimal exactDividend = decimalOf(dividend.value());
+        BigDecimal exactDivisor = decimalOf(divisor.value());
+        BigDecimal whole = exactDividend.divide(exactDivisor, 0, RoundingMode.FLOOR);
+        return Results.number(exactDividend.subtract(exactDivisor.multiply(whole)).doubleValue());
     }
 
-    /** Округлення до 15 значущих цифр: зайві розряди подвійної точності — це шум, а не частка. */
-    private static double approximate(double value) {
-        if (value == 0 || Double.isInfinite(value) || Double.isNaN(value)) {
-            return value;
-        }
-        return new BigDecimal(value).round(new java.math.MathContext(15, RoundingMode.HALF_UP)).doubleValue();
+    /** Десятковий запис числа з 15 значущих цифр: зайві розряди подвійної точності — це шум обчислення, а не значення. */
+    private static BigDecimal decimalOf(double value) {
+        return new BigDecimal(value).round(new MathContext(SIGNIFICANT_DIGITS, RoundingMode.HALF_UP));
     }
 }
