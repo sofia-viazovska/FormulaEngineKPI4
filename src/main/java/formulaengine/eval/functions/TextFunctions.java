@@ -39,9 +39,9 @@ final class TextFunctions {
         String s = t.value();
         int codePoints = s.codePointCount(0, s.length());
         if (length >= codePoints) {
-            return Results.of(t);
+            return Results.of(TextValue.computed(s));
         }
-        return Results.of(new TextValue(s.substring(0, s.offsetByCodePoints(0, (int) length))));
+        return Results.of(TextValue.computed(s.substring(0, s.offsetByCodePoints(0, (int) length))));
     }
 
     static Arg len(EvalContext ctx, List<Ast> args) {
@@ -77,8 +77,8 @@ final class TextFunctions {
         }
         String s = t.value();
         int codePoints = s.codePointCount(0, s.length());
-        return length >= codePoints ? Results.of(t)
-                : Results.of(new TextValue(s.substring(s.offsetByCodePoints(0, codePoints - (int) length))));
+        return length >= codePoints ? Results.of(TextValue.computed(s))
+                : Results.of(TextValue.computed(s.substring(s.offsetByCodePoints(0, codePoints - (int) length))));
     }
 
     /** MID(Text; Start; Length): Length символів з позиції Start (з 1); за межами тексту — порожній текст. */
@@ -108,7 +108,7 @@ final class TextFunctions {
         }
         int from = s.offsetByCodePoints(0, (int) numbers[0] - 1);
         int count = (int) Math.min(numbers[1], codePoints - (numbers[0] - 1));
-        return Results.of(new TextValue(s.substring(from, s.offsetByCodePoints(from, count))));
+        return Results.of(TextValue.computed(s.substring(from, s.offsetByCodePoints(from, count))));
     }
 
     /** FIND(Find; Within [; Start]): позиція (з 1, у символах) першого входження з урахуванням регістру; немає — #VALUE!. */
@@ -203,7 +203,7 @@ final class TextFunctions {
         if (!(text instanceof TextValue t)) {
             return Results.of(text);
         }
-        return Results.of(new TextValue(String.join(" ", java.util.Arrays.stream(t.value().split(" "))
+        return Results.of(TextValue.computed(String.join(" ", java.util.Arrays.stream(t.value().split(" "))
                 .filter(word -> !word.isEmpty()).toList())));
     }
 

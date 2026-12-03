@@ -66,7 +66,9 @@ public final class Workbook {
     private final List<ChangeListener> listeners = new ArrayList<>();
     private final Reader reader = new Reader();
     private TraceListener trace;
-    private Consumer<RuntimeException> listenerFailures = failure -> { };
+    private static final System.Logger LOG = System.getLogger(Workbook.class.getName());
+    private Consumer<RuntimeException> listenerFailures = failure -> LOG.log(System.Logger.Level.WARNING,
+            "a change listener threw an exception (set a handler with setListenerFailureHandler to receive it)", failure);
     private Transaction tx;
     private final ArrayDeque<ChangeSet> outbox = new ArrayDeque<>();
     private boolean recalculating;
@@ -276,7 +278,12 @@ public final class Workbook {
 
     // ---- підписка
 
-    /** @return дія, що скасовує підписку */
+    /**
+     * Підписує слухача змін. Виняток слухача не зупиняє мутацію й інших слухачів: його отримує обробник із
+     * {@link #setListenerFailureHandler}, а за його відсутності — журнал (WARNING).
+     *
+     * @return дія, що скасовує підписку
+     */
     public Runnable subscribe(ChangeListener listener) {
         Objects.requireNonNull(listener, "listener");
         listeners.add(listener);
@@ -288,7 +295,10 @@ public final class Workbook {
         this.trace = trace;
     }
 
-    /** Куди передати виняток, що його кинув слухач. Мутація вже виконана, тому він не повертається викликачу. */
+    /**
+     * Куди передати виняток, що його кинув слухач. Мутація вже виконана, тому він не повертається викликачу. Без
+     * обробника виняток не губиться: його записує {@link System.Logger} книги з рівнем WARNING.
+     */
     public void setListenerFailureHandler(Consumer<RuntimeException> handler) {
         this.listenerFailures = Objects.requireNonNull(handler, "handler");
     }
@@ -382,10 +392,14 @@ public final class Workbook {
         return mutate(label, Commit.RECORD, () -> applyAll(requireStorable(plan.get())));
     }
 
-    /** Переписана формула має лишатися в межах розбору: інакше її не можна було б ні перечитати, ні завантажити (DEV-06). */
+    /**
+     * Переписана формула має лишатися в межах розбору: інакше її не можна було б ні перечитати, ні завантажити (DEV-06).
+     * Ліміт стосується лише формул (текст, що починається з «=», як у {@code ParsedInput}); простий текст довільної довжини
+     * структурна правка лише переносить, не переписуючи.
+     */
     private static List<Edit> requireStorable(List<Edit> edits) {
         for (Edit edit : edits) {
-            if (edit.after().length() > FormulaLimits.MAX_FORMULA_LENGTH) {
+            if (edit.after().startsWith("=") && edit.after().length() > FormulaLimits.MAX_FORMULA_LENGTH) {
                 throw new FormulaTooLongException("the edit would rewrite " + edit.cell() + " to " + edit.after().length()
                         + " characters, over the limit of " + FormulaLimits.MAX_FORMULA_LENGTH);
             }

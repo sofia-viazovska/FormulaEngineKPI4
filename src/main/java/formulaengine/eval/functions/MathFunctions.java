@@ -68,7 +68,9 @@ final class MathFunctions {
         int scale = (int) Math.max(-MAX_DIGITS, Math.min(MAX_DIGITS, digits));
         BigDecimal decimal = decimalOf(number.value());
         if (decimal.scale() <= scale) {
-            return Results.number(number.value()); // округлення не змінило б жодного з 15 значущих розрядів
+            // нічого округлювати, але повертається 15-цифровий запис, а не двійковий шум (DEV-18); ціле з 16+ цифрами
+            // (scale < 0) 15 цифр уже не описують, його double лишається як є, як і в LibreOffice
+            return Results.number(decimal.scale() < 0 ? number.value() : decimal.doubleValue());
         }
         return Results.number(decimal.setScale(scale, mode).doubleValue());
     }
