@@ -755,4 +755,17 @@ class WorkbookTest {
         java.util.Collections.reverse(entered); // порядок плану — обернений до порядку введення: DFS Тар'яна віддає кінець першим
         assertThat(recalculated).as("порядок перерахунку визначається порядком введення, а не хешами адрес").isEqualTo(entered);
     }
+
+    // DEV-59: введений текст не обмежений довжиною, а текст, побудований обчисленням, обмежений
+    @Test
+    void aTypedTextLongerThanTheLimitIsKeptButNothingDerivedFromItIsBuilt() {
+        Sheet sheet = book.addSheet("Long");
+        sheet.setCell("A1", "a".repeat(40_000));
+        sheet.setCell("B1", "=LEN([.A1])");
+        sheet.setCell("B2", "=[.A1]&\"\"");
+        sheet.setCell("B3", "=UPPER([.A1])");
+        assertThat(sheet.getValue("B1")).isEqualTo(new NumberValue(40_000));
+        assertThat(sheet.getValue("B2")).isEqualTo(new ErrorValue(ErrorCode.VALUE));
+        assertThat(sheet.getValue("B3")).isEqualTo(new ErrorValue(ErrorCode.VALUE));
+    }
 }

@@ -712,4 +712,18 @@ class StructuralTest {
         assertThat(in(s, "B2")).isEqualTo("=[.A2]%");
         assertThat(s.getValue("B2")).isEqualTo(new formulaengine.value.NumberValue(0.01));
     }
+
+    @Test
+    void insertingAnEnormousNumberOfRowsPushesReferencesOffTheGridInsteadOfOverflowing() {
+        Sheet data = book.addSheet("Data");
+        data.setCell("A1", "=[$S.A5]");
+        data.setCell("A2", "=SUM([$S.A3:.A5])");
+        data.setCell("A3", "=SUM([$S.A5:.A6])");
+        s.insertRows(4, Integer.MAX_VALUE);
+        assertThat(data.getValue("A3")).as("діапазон, цілком виштовханий за сітку").isEqualTo(new ErrorValue(ErrorCode.REF));
+        assertThat(in(data, "A1")).isEqualTo("=[#REF!]");
+        assertThat(data.getValue("A1")).isEqualTo(new ErrorValue(ErrorCode.REF));
+        assertThat(in(data, "A2")).as("діапазон, що починається до вставки, розширюється до краю сітки").isEqualTo("=SUM([$S.A3:.A1048576])");
+        assertThat(data.getValue("A2")).isEqualTo(new NumberValue(3));
+    }
 }

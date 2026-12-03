@@ -229,4 +229,13 @@ class VersionStoreTest {
         assertThat(new VersionId(7)).hasToString("v7");
         assertThatThrownBy(() -> new VersionId(-1)).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void theSnapshotCadenceCountsEveryChangeOfADelta() {
+        VersionStore store = new VersionStore(2);
+        store.save("one", state("S!A1", "1"));
+        store.save("two", state("S!A1", "2", "S!A2", "x"));   // 2 зміни: рівно поріг, дельта
+        store.save("three", state("S!A1", "3", "S!A2", "x")); // ще 1 зміна, усього 3 > 2: знімок
+        assertThat(store.entries().stream().map(VersionStore.Entry::full)).containsExactly(true, false, true);
+    }
 }

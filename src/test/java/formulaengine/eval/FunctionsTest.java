@@ -486,4 +486,63 @@ class FunctionsTest {
         assertThat(eval("ROUND(1234.5678;-1E300)")).isEqualTo("0");
         assertThat(eval("ROUNDUP(2.5;-1E10)")).as("10^400 не вміщується в число (DEV-63)").isEqualTo("#NUM!");
     }
+
+    // критерій, що читається як від'ємний нуль, збігається з нулем (у клітинках від'ємного нуля немає)
+    @Test
+    void aCriterionThatReadsAsNegativeZeroMatchesZero() {
+        MapBook zero = MapBook.cells("A1", 0, "B1", 5);
+        assertThat(eval("COUNTIF([.A1:.A1];\"-0\")", zero)).isEqualTo("1");
+        assertThat(eval("COUNTIF([.A1:.A1];\"=-0\")", zero)).isEqualTo("1");
+        assertThat(eval("COUNTIF([.A1:.A1];\"<=-0\")", zero)).isEqualTo("1");
+        assertThat(eval("COUNTIF([.A1:.A1];\">=-0\")", zero)).isEqualTo("1");
+        assertThat(eval("COUNTIF([.A1:.A1];\"-1E-400\")", zero)).isEqualTo("1");
+        assertThat(eval("COUNTIF([.A1:.A1];\">-0\")", zero)).isEqualTo("0");
+        assertThat(eval("COUNTIF([.A1:.A1];\"<-0\")", zero)).isEqualTo("0");
+        assertThat(eval("COUNTIF([.A1:.A1];\"<>-0\")", zero)).isEqualTo("0");
+        assertThat(eval("SUMIF([.A1:.A1];\"-0\";[.B1:.B1])", zero)).isEqualTo("5");
+        assertThat(eval("AVERAGEIF([.A1:.A1];\"-0\";[.B1:.B1])", zero)).isEqualTo("5");
+    }
+
+    // дробовий номер входження в SUBSTITUTE відкидається до меншого цілого
+    @Test
+    void substituteTruncatesAFractionalInstanceNumber() {
+        assertThat(eval("SUBSTITUTE(\"aaa\";\"a\";\"b\";1.5)")).isEqualTo("\"baa\"");
+        assertThat(eval("SUBSTITUTE(\"aaa\";\"a\";\"b\";2.9)")).isEqualTo("\"aba\"");
+        assertThat(eval("SUBSTITUTE(\"aaa\";\"a\";\"b\";0.9)")).isEqualTo("#VALUE!");
+    }
+
+    // INT понад 2^41: підлога точна і для від'ємних нецілих
+    @Test
+    void intOfALargeNegativeFractionRoundsDown() {
+        assertThat(eval("INT(-3000000000000.5)")).isEqualTo("-3000000000001");
+        assertThat(eval("INT(-4503599627370495.5)")).isEqualTo("-4503599627370496");
+        assertThat(eval("INT(3000000000000.5)")).isEqualTo("3000000000000");
+    }
+
+    // DEV-66: SUM складає послідовно, без компенсації
+    @Test
+    void sumAddsInOrderWithoutCompensation() {
+        assertThat(eval("SUM(0.1;0.1;0.1;0.1;0.1;0.1;0.1;0.1;0.1;0.1)-1")).isEqualTo("-1.1102230246251565E-16");
+    }
+
+    // DEV-65: 16 значущих цифр, що 15-цифрове округлення зводить до наступного цілого
+    @Test
+    void intOfASixteenDigitNumberCloseToTheNextIntegerRoundsUpLikeFifteenDigits() {
+        assertThat(eval("INT(1234567890123.999)")).isEqualTo("1234567890124");
+        assertThat(eval("INT(1234567890123.99)")).isEqualTo("1234567890123");
+    }
+
+    // DEV-71: унарний плюс перетворює операнд на число
+    @Test
+    void unaryPlusConvertsItsOperandToANumber() {
+        assertThat(eval("+\"5\"")).isEqualTo("5");
+        assertThat(eval("+\"abc\"")).isEqualTo("#VALUE!");
+    }
+
+    // DEV-72: степінь, що менший за найменше число, дає 0
+    @Test
+    void aPowerThatUnderflowsIsZero() {
+        assertThat(eval("0.5^1E15")).isEqualTo("0");
+        assertThat(eval("2^-1E15")).isEqualTo("0");
+    }
 }

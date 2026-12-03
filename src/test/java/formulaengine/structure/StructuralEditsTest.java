@@ -290,4 +290,32 @@ class StructuralEditsTest {
         assertThat(Axis.ROW.max()).isEqualTo(CellAddress.MAX_ROW);
         assertThat(Axis.COLUMN.max()).isEqualTo(CellAddress.MAX_COLUMN);
     }
+
+    @Test
+    void fillingLeftOrUpFromAWideSourceRepeatsTheSourceTilesFromTheNearestEdge() {
+        Map<CellRef, String> inputs = book(s("C1"), "c", s("D1"), "d", s("A3"), "x", s("A4"), "y");
+        Map<CellRef, String> left = apply(inputs, StructuralEdits.fill("S", RangeAddress.of("C1:D1"), RangeAddress.of("A1:B1"), inputs));
+        assertThat(left.get(s("A1"))).isEqualTo("c");
+        assertThat(left.get(s("B1"))).isEqualTo("d");
+        Map<CellRef, String> up = apply(inputs, StructuralEdits.fill("S", RangeAddress.of("A3:A4"), RangeAddress.of("A1:A2"), inputs));
+        assertThat(up.get(s("A1"))).isEqualTo("x");
+        assertThat(up.get(s("A2"))).isEqualTo("y");
+    }
+
+    // DEV-73: найбільша ціль автозаповнення — 2^22 клітинок
+    @Test
+    void fillingAnEmptySourceOverAnEmptyTargetChangesNothingAtTheLimit() {
+        RangeAddress atTheLimit = RangeAddress.of("A1:XFD256"); // 16384 * 256 = 2^22 клітинок
+        assertThat(StructuralEdits.fill("S", RangeAddress.of("A300:A300"), atTheLimit, Map.of())).isEmpty();
+    }
+
+    // DEV-73
+    @Test
+    void fillingMoreCellsThanTheLimitIsRefusedBeforeAnythingIsBuilt() {
+        RangeAddress tooLarge = RangeAddress.of("A1:XFD257");
+        assertThatThrownBy(() -> StructuralEdits.fill("S", RangeAddress.of("A300:A300"), tooLarge, Map.of()))
+                .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("larger than");
+        assertThatThrownBy(() -> StructuralEdits.fill("S", RangeAddress.of("A1:A1"), RangeAddress.of("A1:ZZ50000"), Map.of()))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 }

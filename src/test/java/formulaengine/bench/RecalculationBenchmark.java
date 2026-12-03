@@ -67,7 +67,7 @@ public final class RecalculationBenchmark {
         int recomputed = formulasRecomputedByOneEdit(c);
         double incremental = medianMillis(() -> sheet.setCell(c.editCell(), c.edit().apply(++counter[0])));
         double full = medianMillis(() -> build(c.inputs()));
-        System.out.printf("| %s | %d | %d | %.3f | %.1f | %.0f× |%n", c.name(), cells, recomputed, incremental, full, full / incremental);
+        System.out.printf(java.util.Locale.ROOT, "| %s | %d | %d | %.3f | %.1f | %.0f× |%n", c.name(), cells, recomputed, incremental, full, full / incremental);
         csv.append(String.format(java.util.Locale.ROOT, "%s;%d;%d;%.4f;%.2f%n", c.name(), cells, recomputed, incremental, full));
     }
 

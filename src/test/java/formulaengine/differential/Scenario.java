@@ -17,6 +17,11 @@ record Scenario(String name, Map<String, String> data, List<String> formulas, Ma
 
     static final String FORMULA_COLUMN = "E";
 
+    /** Підібрані вручну сценарії: кожна їхня розбіжність має бути названа за формулою, а не за загальним правилом. */
+    boolean curated() {
+        return name.equals("C0") || name.equals("K0");
+    }
+
     String formulaAddress(int index) {
         return FORMULA_COLUMN + (index + 1);
     }

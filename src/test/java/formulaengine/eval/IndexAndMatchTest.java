@@ -233,4 +233,12 @@ class IndexAndMatchTest {
         assertThat(eval("MATCH(99;[.A1:.XFD1];0)", row)).isEqualTo("#N/A");
         assertThat(row.cellReads).as("цілий рядок").isLessThan(100);
     }
+
+    // DEV-49: помилка всередині відсортованого діапазону пропускається, як значення іншого типу
+    @Test
+    void matchOfTheSortedKindSkipsAnErrorCellInsideTheRange() {
+        MapBook withError = MapBook.cells("G1", 1, "G2", ErrorValue.NA, "G3", 3, "G4", 4);
+        assertThat(eval("MATCH(3;[.G1:.G4];1)", withError)).isEqualTo("3");
+        assertThat(eval("MATCH(3;[.G1:.G4];0)", withError)).isEqualTo("3");
+    }
 }

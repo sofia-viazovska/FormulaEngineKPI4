@@ -3,6 +3,7 @@ package formulaengine.value;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.OptionalDouble;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -51,5 +52,11 @@ class NumberTextTest {
     @ValueSource(strings = {"", "a", ".", ".x", "-1", "+1"})
     void scanFindsNothing(String text) {
         assertThat(NumberText.scanUnsigned(text, 0)).isEqualTo(-1);
+    }
+
+    @Test
+    void unicodeWhitespaceAroundANumberIsIgnored() {
+        assertThat(NumberText.parse("\u20035\u2003")).hasValue(5);
+        assertThat(NumberText.parse("\u3000-2.5\u3000")).hasValue(-2.5);
     }
 }

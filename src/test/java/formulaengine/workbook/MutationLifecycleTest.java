@@ -474,4 +474,18 @@ class MutationLifecycleTest {
         assertThat(seen).as("лише подія C1: подія B1, що чекала в черзі, відкинута, а не доставлена згодом").containsExactly("C1");
         assertThat(s.getCell("B1").input()).as("сама клітинка B1 записана").isEqualTo("2");
     }
+
+    @Test
+    void aListenerThatUnsubscribesItselfDuringDeliveryDoesNotHideTheEventFromTheNext() {
+        List<String> seen = new ArrayList<>();
+        Runnable[] unsubscribe = new Runnable[1];
+        unsubscribe[0] = book.subscribe(change -> {
+            seen.add("first");
+            unsubscribe[0].run();
+        });
+        book.subscribe(change -> seen.add("second"));
+        s.setCell("A1", "1");
+        s.setCell("A1", "2");
+        assertThat(seen).as("перший слухач бачить одну подію, другий — обидві").containsExactly("first", "second", "second");
+    }
 }

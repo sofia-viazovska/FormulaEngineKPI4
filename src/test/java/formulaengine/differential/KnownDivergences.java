@@ -16,7 +16,8 @@ import java.util.Set;
 
 /**
  * Розбіжності з LibreOffice, які пояснено в docs/deviations.md: кожна має ідентифікатор відхилення.
- * Єдине загальне правило — DEV-36: внутрішній код помилки LibreOffice ({@code Err:5xx}) збігається з нашою помилкою, якщо
+ * Загальні правила (DEV-36 і правило логічної клітинки) діють усюди; правила за текстом формули (DEV-38, DEV-39, DEV-42, DEV-46) —
+ * лише для випадкових корпусів, а підібрані формули мають бути названі поштучно. Правило DEV-36: внутрішній код помилки LibreOffice ({@code Err:5xx}) збігається з нашою помилкою, якщо
  * він міг би її породити; будь-яка інша пара різних помилок має бути названа в {@code expectedDivergences} сценарію.
  */
 final class KnownDivergences {
@@ -51,6 +52,9 @@ final class KnownDivergences {
                 return Optional.of("DEV-41");
             }
             return Optional.of(mismatch.ours() instanceof LogicalValue ? "DEV-45" : "DEV-57");
+        }
+        if (mismatch.scenario().curated()) {
+            return Optional.empty(); // нижче — евристики за текстом формули; для підібраних формул розбіжність має бути названа
         }
         // DEV-38: MOD рахується над десятковим записом з 15 цифр, LibreOffice — над двійковою остачею: різниця в молодших розрядах
         if (closure.contains("MOD(") && mismatch.ours() instanceof formulaengine.value.NumberValue mine
