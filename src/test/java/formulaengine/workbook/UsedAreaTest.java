@@ -27,6 +27,8 @@ class UsedAreaTest {
         assertThat(area.extent()).isEqualTo(CellAddress.of("A1"));
     }
 
+    // DEV-14: Цілі колонки й рядки
+    // DEV-32: SUMIF і використана область
     @Test
     void aColumnOrRowStaysUsedWhileAnotherCellRemainsInIt() {
         UsedArea area = new UsedArea();

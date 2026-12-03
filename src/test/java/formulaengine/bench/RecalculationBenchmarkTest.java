@@ -44,4 +44,24 @@ class RecalculationBenchmarkTest {
         assertThat(evaluationsAfter(book, "B1", "5")).isEqualTo(19 * 19);
         assertThat(evaluationsAfter(book, "A1", "5")).isZero(); // A1 не читає ніхто: B2 бере B1 і A2
     }
+
+    @Test
+    void theBenchmarkEditsOfTheTouchesOneRowsReallyRecomputeOneFormula() {
+        Workbook chain = RecalculationBenchmark.build(Shapes.chain(500));
+        for (int k = 1; k <= 3; k++) { // кожен повтор: формула справді залишається формулою й обчислюється
+            assertThat(evaluationsAfter(chain, "A500", "=[.A499]+" + k)).isEqualTo(1);
+        }
+        Workbook grid = RecalculationBenchmark.build(Shapes.grid(20));
+        for (int k = 1; k <= 3; k++) {
+            assertThat(evaluationsAfter(grid, "T20", "=[.T19]+[.S20]+" + k)).isEqualTo(1);
+        }
+    }
+
+    @Test
+    void runningTotalsEditOfTheLastNumberRecomputesOneFormulaAndOfTheFirstAllOfThem() {
+        Workbook book = RecalculationBenchmark.build(Shapes.runningTotals(300));
+        assertThat(evaluationsAfter(book, "A300", "5")).isEqualTo(1);
+        assertThat(evaluationsAfter(book, "A1", "5")).isEqualTo(300);
+        assertThat(book.sheet(Shapes.SHEET).getValue("B300")).isEqualTo(new formulaengine.value.NumberValue(5 + (300 * 301 / 2 - 1 - 300) + 5));
+    }
 }

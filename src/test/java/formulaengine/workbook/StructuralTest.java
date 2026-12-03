@@ -50,6 +50,7 @@ class StructuralTest {
 
     // ---- вставка рядків
 
+    // DEV-29: Вставка й видалення рядків і колонок
     @Test
     void insertingRowsMovesCellsAndExpandsRangesThatSpanTheInsertion() {
         s.setCell("B1", "=SUM([.A1:.A3])");
@@ -281,6 +282,7 @@ class StructuralTest {
 
     // ---- автозаповнення
 
+    // DEV-30: Автозаповнення
     @Test
     void fillCopiesFormulasShiftingRelativePartsAndKeepingAbsoluteOnes() {
         s.setCell("B1", "=[.A1]*[.$C$1]+[.A$2]");
@@ -646,5 +648,68 @@ class StructuralTest {
         inputs.put(new CellRef("S", CellAddress.of("A1")), "=1+");
         assertThatThrownBy(() -> formulaengine.structure.StructuralEdits.insert(formulaengine.structure.Axis.ROW, "S", 1, 1, inputs))
                 .isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    void insertingRowsThatWouldPushAFormulaOverTheLengthLimitIsRefusedAndChangesNothing() {
+        String text = "x".repeat(1015);
+        String formula = "=\"" + text + "\"&[.A9]"; // 1024 символи: найдовша формула, яку приймає розбір
+        s.setCell("C1", formula);
+        java.util.List<String> historyBefore = book.history();
+        assertThatThrownBy(() -> s.insertRows(1, 1)).isInstanceOf(formulaengine.structure.FormulaTooLongException.class);
+        assertThat(in(s, "C1")).isEqualTo(formula);
+        assertThat(in(s, "C2")).isEmpty();
+        assertThat(book.history()).as("відмова нічого не записала в журнал").isEqualTo(historyBefore);
+    }
+
+    @Test
+    void insertingRowsKeepsAFormulaAtTheLengthLimitWhenTheRewriteDoesNotGrowIt() {
+        String text = "x".repeat(1014);
+        s.setCell("C1", "=\"" + text + "\"&[.A8]"); // 1023 символи; A8 -> A9 довжини не змінює
+        s.insertRows(1, 1);
+        assertThat(in(s, "C2")).isEqualTo("=\"" + text + "\"&[.A9]");
+    }
+
+    @Test
+    void insertingRowsAcceptsAFormulaWhoseRewriteReachesTheLengthLimitExactly() {
+        String text = "x".repeat(1014);
+        s.setCell("C1", "=\"" + text + "\"&[.A9]"); // 1023 символи; A9 -> A10 додає один символ: рівно 1024
+        s.insertRows(1, 1);
+        assertThat(in(s, "C2")).isEqualTo("=\"" + text + "\"&[.A10]");
+    }
+
+    /** Найменший приклад, який знайшла властивість P-11: форма області сум береться з умови й не зсувається вставкою (DEV-31). */
+    @Test
+    void sumIfWhoseReshapedAreaContainsItsOwnFormulaStopsBeingCircularWhenAColumnIsInsertedBeforeIt() {
+        s.setCell("D4", "=SUMIF(IF([.A1]>1;[.A1:.A3];[.B1:.C3]);[.A1];[.C3])");
+        assertThat(s.getValue("D4")).isEqualTo(new formulaengine.value.ErrorValue(formulaengine.value.ErrorCode.CIRCULAR));
+        s.insertColumns(4, 1);
+        assertThat(s.getValue("E4")).isEqualTo(new formulaengine.value.NumberValue(0));
+    }
+
+    /**
+     * SUMIF із явною областю сум (DEV-31): вона має форму діапазону умови, а вставка всередині діапазону умови змінює
+     * його форму, не зсуваючи області сум, тож формула законно читає інші клітинки.
+     */
+    @Test
+    void sumIfWithAnExplicitSumRangeReadsDifferentCellsWhenAColumnIsInsertedInsideTheCriteriaRange() {
+        s.setCell("A2", "=[.A1]");
+        s.clear(formulaengine.ref.CellAddress.of("A3"));
+        s.setCell("B1", "=[.A1]");
+        s.setCell("D4", "=SUMIF([.B1:.C3];\"<>1\";[.A1:.A3])");
+        // умова B1:C3 відповідає всім клітинкам, крім B1; відповідні клітинки суми з A1:B3: A2 (=1) і B1 (=1), решта порожні
+        assertThat(s.getValue("D4")).isEqualTo(new formulaengine.value.NumberValue(2));
+        s.insertColumns(2, 2);
+        // умова тепер D1:E3, а область сум лишилась A1:B3 і вже не містить колишнього B1 (він став D1): лишається A2
+        assertThat(s.getValue("F4")).isEqualTo(new formulaengine.value.NumberValue(1));
+    }
+
+    /** Операнд оператора «%» — посилання, яке переписується структурною правкою, як і будь-яке інше. */
+    @Test
+    void aPercentOperandFollowsAStructuralEdit() {
+        s.setCell("B1", "=[.A1]%");
+        s.insertRows(1, 1);
+        assertThat(in(s, "B2")).isEqualTo("=[.A2]%");
+        assertThat(s.getValue("B2")).isEqualTo(new formulaengine.value.NumberValue(0.01));
     }
 }

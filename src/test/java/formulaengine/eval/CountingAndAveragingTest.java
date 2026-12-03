@@ -119,4 +119,30 @@ class CountingAndAveragingTest {
         assertThat(eval("AVERAGEIF([.A1:.A2])", conditionsAndValues())).isEqualTo("#VALUE!");
         assertThat(eval("AVERAGEIF([.A1:.A2];1;[.C1];4)", conditionsAndValues())).isEqualTo("#VALUE!");
     }
+
+    @Test
+    void countifNotEmptyCountsACellHoldingEmptyText() {
+        // A2 містить порожній текст, а це не порожня клітинка (COUNTA її рахує); A3 порожня; LibreOffice дає 2 (DEV-37)
+        MapBook book = MapBook.cells("A1", 1, "A2", "");
+        assertThat(eval("COUNTIF([.A1:.A3];\"<>\")", book)).isEqualTo("2");
+    }
+
+    @Test
+    void averageifWithNotEqualAveragesTheValuesPairedWithEmptyCriteriaCellsBeyondTheUsedArea() {
+        // A1:A2 = 4, 6; клітинки умови E1:E2 порожні й лежать за використаною областю (лише стовпець A); DEV-32
+        assertThat(eval("AVERAGEIF([.E1:.E2];\"<>x\";[.A1])", MapBook.cells("A1", 4, "A2", 6))).isEqualTo("5");
+    }
+
+    @Test
+    void anEmptyCriterionMatchesEmptyCellsAndEmptyTextAndTheEqualSignOnlyEmptyCells() {
+        // A1 = "" (порожній текст), A2 і A4 порожні, A3 = "x"; C1:C4 = 1, 2, 4, 8; усі числа звірені з LibreOffice (DEV-37)
+        MapBook book = MapBook.cells("A1", "", "A3", "x", "C1", 1, "C2", 2, "C3", 4, "C4", 8);
+        assertThat(eval("COUNTIF([.A1:.A4];\"\")", book)).as("порожні клітинки і порожній текст").isEqualTo("3");
+        assertThat(eval("COUNTIF([.A1:.A4];\"=\")", book)).as("лише порожні клітинки").isEqualTo("2");
+        assertThat(eval("COUNTIF([.A1:.A4];\"<>\")", book)).as("усе, що не порожня клітинка").isEqualTo("2");
+        assertThat(eval("SUMIF([.A1:.A4];\"\";[.C1:.C4])", book)).isEqualTo("11");
+        assertThat(eval("SUMIF([.A1:.A4];\"=\";[.C1:.C4])", book)).isEqualTo("10");
+        assertThat(eval("SUMIF([.A1:.A4];\"<>\";[.C1:.C4])", book)).isEqualTo("5");
+        assertThat(eval("AVERAGEIF([.A1:.A4];\"\";[.C1:.C4])*3", book)).as("(1 + 2 + 8) / 3 × 3").isEqualTo("11");
+    }
 }

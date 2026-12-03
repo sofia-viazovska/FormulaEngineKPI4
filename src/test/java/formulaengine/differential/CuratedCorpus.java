@@ -29,6 +29,57 @@ final class CuratedCorpus {
         return new Scenario("C0", data, FORMULAS, EXPECTED);
     }
 
+    /**
+     * D-04: клітинки всіх видів — число, текст, порожня клітинка, порожній текст, логічне значення, помилка — у стовпці A
+     * (A1..A8) і ті самі, перемішані, у B. Кожна функція береться над кожним видом окремо й над діапазоном, тож розбіжність
+     * у обробці виду клітинки видно за назвою функції.
+     */
+    static Scenario kindsScenario() {
+        Map<String, String> data = new LinkedHashMap<>();
+        String[] kinds = {"5", "text", null, "=\"\"", "=TRUE()", "=FALSE()", "=1/0", "-2.5"};
+        for (int row = 0; row < kinds.length; row++) {
+            if (kinds[row] != null) {
+                data.put("A" + (row + 1), kinds[row]);
+                data.put("B" + (kinds.length - row), kinds[row]);
+            }
+            data.put("C" + (row + 1), String.valueOf(row + 1));
+        }
+        List<String> formulas = new java.util.ArrayList<>();
+        String[] single = {"SUM(%s)", "SUM(%s;1)", "AVERAGE(%s;1)", "MIN(%s;5)", "MAX(%s;-5)", "COUNT(%s)", "COUNTA(%s)", "PRODUCT(%s;2)",
+                "MEDIAN(%s;5)", "ABS(%s)", "INT(%s)", "SQRT(%s)", "ROUND(%s;0)", "ROUNDUP(%s;0)", "ROUNDDOWN(%s;0)", "MOD(%s;3)", "LEN(%s)",
+                "LEFT(%s;1)", "RIGHT(%s;1)", "MID(%s;1;2)", "UPPER(%s)", "LOWER(%s)", "TRIM(%s)", "REPT(%s;2)", "FIND(\"x\";%s)",
+                "SUBSTITUTE(%s;\"e\";\"y\")", "EXACT(%s;\"text\")", "%s&\"!\"", "%s+1", "-%s", "%s=0", "%s=\"\"", "%s=TRUE()",
+                "%s<1", "IF(%s;1;2)", "AND(%s)", "OR(%s)", "ISBLANK(%s)", "ISERROR(%s)", "VLOOKUP(%s;[.A1:.C8];3;FALSE())",
+                "MATCH(%s;[.A1:.A8];0)", "COUNTIF([.A1:.A8];%s)", "SUMIF([.A1:.A8];%s;[.C1:.C8])", "AVERAGEIF([.A1:.A8];%s;[.C1:.C8])",
+                "RANK(%s;[.C1:.C8])", "LARGE([.A1:.A8];%s)", "INDEX([.C1:.C8];%s)", "SUM(INDEX([.A1:.A8];ROW_))"};
+        for (int row = 1; row <= kinds.length; row++) {
+            for (String pattern : single) {
+                formulas.add("=" + pattern.replace("ROW_", String.valueOf(row)).replace("%s", "[.A" + row + "]"));
+            }
+        }
+        String[] ranges = {"SUM", "AVERAGE", "MIN", "MAX", "COUNT", "COUNTA", "PRODUCT", "MEDIAN"};
+        for (String function : ranges) {
+            formulas.add("=" + function + "([.A1:.A8])");
+            formulas.add("=" + function + "([.B1:.B8])");
+        }
+        for (String criterion : new String[] {"\">0\"", "\"<>\"", "\"\"", "\"=\"", "\"text\"", "1", "TRUE()", "\"<>text\""}) {
+            formulas.add("=COUNTIF([.A1:.A8];" + criterion + ")");
+            formulas.add("=SUMIF([.A1:.A8];" + criterion + ";[.C1:.C8])");
+            formulas.add("=AVERAGEIF([.A1:.A8];" + criterion + ";[.C1:.C8])");
+        }
+        formulas.add("=SUMPRODUCT([.A1:.A8];[.C1:.C8])");
+        formulas.add("=LARGE([.A1:.A8];1)");
+        formulas.add("=SMALL([.A1:.A8];1)");
+        formulas.add("=RANK(5;[.A1:.A8])");
+        formulas.add("=MATCH(\"text\";[.A1:.A8];0)");
+        // два джерела помилок у одній формулі: ми повертаємо ту, що зліва (діапазон з #DIV/0!), LibreOffice перевіряє номер k першим
+        Map<String, String> expected = new LinkedHashMap<>();
+        for (int row = 1; row <= kinds.length; row++) {
+            expected.put("=LARGE([.A1:.A8];[.A" + row + "])", "DEV-39");
+        }
+        return new Scenario("K0", data, formulas, expected);
+    }
+
     private static final List<String> FORMULAS = List.of(
                 "=SUM([.A1:.A6])", "=SUM([.A1:.C6])", "=SUM([.A:.A])", "=SUM(1;2;3)", "=SUM(\"5\";2)", "=SUM(\"x\";2)",
                 "=SUM(TRUE();1)", "=SUM([.B1:.B6])", "=SUM(;1)", "=SUM([.A1];[.A2])",
@@ -66,6 +117,8 @@ final class CuratedCorpus {
                 "=RIGHT([.A4];2)", "=MID(\"hello\";2;3)", "=MID(\"hello\";1;5)", "=MID(\"hello\";4;100)", "=MID(\"hello\";6;2)", "=MID(\"hello\";0;1)",
                 "=MID(\"hello\";2;-1)", "=MID(12345;2;2)", "=UPPER(\"abc\")", "=UPPER(\"héllo\")", "=UPPER(1.5)", "=LOWER(\"ABC\")", "=LOWER(\"ÀÉ\")",
                 "=UPPER([.A4])", "=LOWER(TRUE())", "=UPPER(TRUE())",
+                "=UPPER(\"ß\")", "=LOWER(\"İ\")", "=UPPER(\"ŉ\")", "=UPPER(\"ﬃ\")", "=LOWER(\"ΑΣ\")",
+                "=MOD(3000000000000008;3)", "=MOD(1000000000000001;2)", "=MOD(9007199254740991;7)", "=MOD(1E20;3)", "=MOD(1E308;1E-10)",
                 "=PRODUCT([.A1:.A3])", "=PRODUCT(2;3;4)", "=PRODUCT([.A1:.A3];2)", "=MEDIAN([.A1:.A6])", "=MEDIAN(1;2;3;4)", "=MEDIAN(5;1;3)",
                 "=LARGE([.A1:.A6];1)", "=LARGE([.A1:.A6];2)", "=LARGE([.A1:.A6];100)", "=LARGE([.A1:.A6];0)", "=SMALL([.A1:.A6];1)",
                 "=SMALL([.A1:.A6];2)", "=SMALL([.A1:.A6];100)", "=ROUNDUP(2.1;0)", "=ROUNDUP(-2.1;0)", "=ROUNDUP(1.234;2)", "=ROUNDUP(1201;-2)",
@@ -78,12 +131,23 @@ final class CuratedCorpus {
                 "=TRIM(\"  a   b  \")", "=TRIM(\"a b\")", "=EXACT(\"a\";\"a\")", "=EXACT(\"a\";\"A\")", "=EXACT(1;\"1\")",
                 "=IF(TRUE();[.D9])&\"\"", "=IF(TRUE();[.D9])", "=ISBLANK(IF(TRUE();[.D9]))", "=INDEX([.D8:.D9];2)&\"\"", "=ISBLANK(INDEX([.D8:.D9];2))",
                 "=DATE(2024;2;29)", "=DATE(2023;2;29)", "=DATE(2024;14;1)", "=DATE(2024;0;1)", "=DATE(2024;1;0)", "=DATE(2024;1;-1)",
+                "=ROUND(2.675;-0.5)", "=ROUNDUP(2.675;-0.5)", "=ROUNDDOWN(2675;-0.5)", "=ROUND(1234.5;-1.5)", "=ROUNDUP(5;-309)", "=ROUNDUP(5;-308)", "=ROUND(2.5;40000)", "=ROUND(2.5;-40000)", "=ROUNDUP(2.5;1E10)", "=ROUNDDOWN(2.5;-1E300)",
+                "=DATE(0;1;1)", "=DATE(99;1;1)", "=DATE(30;1;1)", "=DATE(100;1;1)",
+                "=\"é\"<\"f\"", "=\"é\">\"f\"", "=\"Z\"<\"a\"",
                 "=DATE(1899;12;30)", "=DATE(1900;1;1)", "=DATE(9999;12;31)", "=DATE(10000;1;1)", "=DATE(2024.9;1.9;1.9)", "=DATE(-1;1;1)",
                 "=1+2*3", "=2^3^2", "=-2^2", "=2^-1", "=(1+2)*3", "=10/4", "=1/0", "=0^0", "=0^-1", "=(-8)^(1/3)", "=2^1024", "=10%", "=50%%",
                 "=200*5%", "=\"a\"&\"b\"", "=1&2", "=TRUE()&\"x\"", "=1.5&\"\"", "=\"a\"+1", "=\"3\"+1", "=TRUE()+1", "=-\"3\"", "=-TRUE()",
                 "=1=1", "=1=TRUE()", "=\"a\"=\"A\"", "=\"a\"<\"b\"", "=\"a\"<1", "=1<\"a\"", "=TRUE()>5", "=[.A4]=0", "=[.A4]=\"\"", "=[.B4]=\"\"",
                 "=[.A1]<>[.A2]", "=1E300*1E300", "=1E-300/1E300", "=0.1+0.2", "=1/3", "=2/3*3", "=100000*100000*100000", "=1E21", "=123456789012345678",
-                "=0.1+0.2=0.3", "=0.1+0.2>0.3", "=0.1+0.2<=0.3", "=1/3*3=1", "=(0.1+0.2)-0.3=0");
+                "=0.1+0.2=0.3", "=0.1+0.2>0.3", "=0.1+0.2<=0.3", "=1/3*3=1", "=(0.1+0.2)-0.3=0",
+                "=INT(4.35*100)", "=INT(0.29*100)", "=INT(8.2-0.2)", "=INT((0.1+0.7)*10)", "=INT(2.9999999999999996)", "=INT(-2.9999999999999996)",
+                "=INT(0.99999999999999989)", "=INT(1E15+0.9999)", "=INT(3000000000000.7)", "=INT(-0.5)",
+                "=0.3-0.1-0.2", "=0.1+0.2-0.3", "=1-0.9-0.1", "=0.7+0.1-0.8", "=0.1*3-0.3", "=SUM(0.1;0.2;-0.3)", "=ABS(0.1+0.2-0.3)",
+                "=0.3-0.1-0.2=0",
+                "=DATE(1582;10;14)", "=DATE(1582;10;15)", "=DATE(1581;12;31)", "=DATE(1500;1;1)", "=DATE(1000;1;1)",
+                "=2^-1074", "=2^-1075", "=1E-320", "=1E-300*1E-300",
+                "=COUNTIF([.B1:.B6];\">\")", "=COUNTIF([.B1:.B6];\">=\")", "=COUNTIF([.B1:.B6];\"<\")", "=SUMIF([.B1:.B6];\">\";[.A1:.A6])",
+                "=COUNTIF([.A1:.A6];\"TRUE\")");
 
     /** Формули, де LibreOffice свідомо дає інший результат, з номерами відхилень у docs/deviations.md. */
     private static final Map<String, String> EXPECTED = Map.ofEntries(
@@ -106,5 +170,42 @@ final class CuratedCorpus {
             Map.entry("=TRUE()>5", "DEV-45"),
             Map.entry("=\"a\"=\"A\"", "DEV-46"),
             Map.entry("=LOWER(TRUE())", "DEV-48"),
-            Map.entry("=UPPER(TRUE())", "DEV-48"));
+            Map.entry("=UPPER(TRUE())", "DEV-48"),
+            Map.entry("=UPPER(\"ß\")", "DEV-60"),
+            Map.entry("=LOWER(\"İ\")", "DEV-60"),
+            Map.entry("=-TRUE()", "DEV-45"),
+            Map.entry("=DATE(0;1;1)", "DEV-62"),
+            Map.entry("=DATE(99;1;1)", "DEV-62"),
+            Map.entry("=DATE(30;1;1)", "DEV-62"),
+            Map.entry("=DATE(100;1;1)", "DEV-62"),
+            Map.entry("=ROUNDUP(5;-309)", "DEV-63"),
+            Map.entry("=\"é\"<\"f\"", "DEV-64"),
+            Map.entry("=\"é\">\"f\"", "DEV-64"),
+            Map.entry("=VLOOKUP(2;[.A1:.C6];4)", "DEV-56"),
+            Map.entry("=LARGE([.A1:.A6];100)", "DEV-54"),
+            Map.entry("=LARGE([.A1:.A6];0)", "DEV-54"),
+            Map.entry("=0.3-0.1-0.2", "DEV-66"),
+            Map.entry("=0.1+0.2-0.3", "DEV-66"),
+            Map.entry("=1-0.9-0.1", "DEV-66"),
+            Map.entry("=0.7+0.1-0.8", "DEV-66"),
+            Map.entry("=0.1*3-0.3", "DEV-66"),
+            Map.entry("=SUM(0.1;0.2;-0.3)", "DEV-66"),
+            Map.entry("=ABS(0.1+0.2-0.3)", "DEV-66"),
+            Map.entry("=0.3-0.1-0.2=0", "DEV-66"),
+            Map.entry("=DATE(1582;10;14)", "DEV-67"),
+            Map.entry("=DATE(1581;12;31)", "DEV-67"),
+            Map.entry("=DATE(1500;1;1)", "DEV-67"),
+            Map.entry("=DATE(1000;1;1)", "DEV-67"),
+            Map.entry("=2^-1074", "DEV-68"),
+            Map.entry("=2^-1075", "DEV-68"),
+            Map.entry("=1E-320", "DEV-68"),
+            Map.entry("=COUNTIF([.B1:.B6];\">\")", "DEV-69"),
+            Map.entry("=COUNTIF([.B1:.B6];\">=\")", "DEV-69"),
+            Map.entry("=SUMIF([.B1:.B6];\">\";[.A1:.A6])", "DEV-69"),
+            Map.entry("=COUNTIF([.A1:.A6];\"TRUE\")", "DEV-69"),
+            Map.entry("=ROUND(2.5;40000)", "DEV-70"),
+            Map.entry("=ROUND(2.5;-40000)", "DEV-70"),
+            Map.entry("=ROUNDUP(2.5;1E10)", "DEV-70"),
+            Map.entry("=ROUNDDOWN(2.5;-1E300)", "DEV-70"),
+            Map.entry("=SMALL([.A1:.A6];100)", "DEV-54"));
 }

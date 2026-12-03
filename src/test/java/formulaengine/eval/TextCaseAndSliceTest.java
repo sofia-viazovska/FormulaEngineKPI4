@@ -3,6 +3,7 @@ package formulaengine.eval;
 import static formulaengine.eval.EvalTestSupport.eval;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -63,5 +64,28 @@ class TextCaseAndSliceTest {
             """)
     void upperAndLower(String formula, String expected) {
         assertThat(eval(formula)).isEqualTo(expected);
+    }
+
+    // DEV-60: UPPER, LOWER для ß і İ
+    @Test
+    void upperAndLowerFollowUnicodeFullCaseMappingForSharpSAndDottedCapitalI() {
+        assertThat(eval("UPPER(\"ß\")")).isEqualTo("\"SS\"");
+        assertThat(eval("LEN(LOWER(\"İ\"))")).isEqualTo("2");
+    }
+
+    @Test
+    void upperOfATextThatGrowsPastTheLimitIsAnErrorAndOneThatEndsExactlyAtTheLimitIsAText() {
+        assertThat(eval("LEN(UPPER(REPT(\"ß\";16383)))")).as("2 × 16383 = 32766").isEqualTo("32766");
+        assertThat(eval("UPPER(REPT(\"ß\";16384))")).as("32768 символів").isEqualTo("#VALUE!");
+        assertThat(eval("LEN(UPPER(REPT(\"ß\";16383)&\"a\"))")).as("рівно 32767").isEqualTo("32767");
+        assertThat(eval("UPPER(REPT(\"ß\";16383)&\"ab\")")).as("32768").isEqualTo("#VALUE!");
+        assertThat(eval("LEN(UPPER(REPT(\"a\";32767)))")).as("без зростання: межа не перевищена").isEqualTo("32767");
+    }
+
+    @Test
+    void theLimitOnTheResultOfUpperCountsCharactersNotUtf16Units() {
+        assertThat(eval("LEN(UPPER(REPT(\"😀\";20000)))")).as("40000 одиниць UTF-16, але 20000 символів").isEqualTo("20000");
+        assertThat(eval("LEN(UPPER(REPT(\"ß😀\";10922)&\"a\"))")).as("3 × 10922 + 1 = 32767 символів").isEqualTo("32767");
+        assertThat(eval("UPPER(REPT(\"ß😀\";10922)&\"ab\")")).as("32768 символів").isEqualTo("#VALUE!");
     }
 }

@@ -3,6 +3,7 @@ package formulaengine.eval;
 import static formulaengine.eval.EvalTestSupport.eval;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -32,6 +33,7 @@ class StatisticsAndTextSearchTest {
             MEDIAN([.G1:.G2])          | #NUM!
             MEDIAN(1/0;1)              | #DIV/0!
             """)
+    // DEV-51: PRODUCT, MEDIAN, LARGE, SMALL без чисел чи з нецілим K
     void productAndMedian(String formula, String expected) {
         assertThat(eval(formula, numbers())).isEqualTo(expected);
     }
@@ -63,6 +65,7 @@ class StatisticsAndTextSearchTest {
             SMALL([.A1:.A5];1;1)       | #VALUE!
             LARGE([.G1:.G2];1)         | #NUM!
             """)
+    // DEV-54: LARGE, SMALL з K поза діапазоном
     void largestAndSmallest(String formula, String expected) {
         assertThat(eval(formula, numbers())).isEqualTo(expected);
     }
@@ -105,6 +108,7 @@ class StatisticsAndTextSearchTest {
             FIND("a")                  | #VALUE!
             FIND(1/0;"a")              | #DIV/0!
             """)
+    // DEV-52: FIND, SUBSTITUTE, TRIM, EXACT на межах
     void find(String formula, String expected) {
         assertThat(eval(formula)).isEqualTo(expected);
     }
@@ -164,5 +168,17 @@ class StatisticsAndTextSearchTest {
             """)
     void anErrorInsideTheRangeIsReturnedBeforeTheRankIsChecked(String formula, String expected) {
         assertThat(eval(formula, MapBook.cells("A1", formulaengine.value.ErrorValue.DIV0, "A2", 7, "A3", 3))).isEqualTo(expected);
+    }
+
+    @Test
+    void roundupOfASumWithBinaryNoiseGivesTheDecimalResult() {
+        // 0.1+0.2 зберігається як 0.30000000000000004; округлення йде за десятковим записом з 15 цифр (DEV-18), як у LibreOffice
+        assertThat(eval("ROUNDUP(0.1+0.2;2)")).isEqualTo("0.3");
+    }
+
+    @Test
+    void rounddownOfAProductWithBinaryNoiseGivesTheDecimalResult() {
+        // 2.3*3 зберігається як 6.8999999999999995; LibreOffice дає 6.9
+        assertThat(eval("ROUNDDOWN(2.3*3;1)")).isEqualTo("6.9");
     }
 }

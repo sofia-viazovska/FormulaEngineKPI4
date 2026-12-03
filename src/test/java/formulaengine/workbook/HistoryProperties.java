@@ -76,11 +76,62 @@ class HistoryProperties {
                             book.sheet(s).insertRows(2, 1);
                             book.sheet(s).setCell(a, two);
                         })));
+        // Виклики під час зміни, що триває (DEV-26, DEV-28): аркуш, доданий транзакцією, що впала; запис зі слухача
+        // перерахунку; вкладена транзакція, що впала, коли зовнішня ловить виняток. Після кожної з них стан має збігатися
+        // з очікуваним контрактом, а книга — з перерахунком з нуля.
+        Arbitrary<Described> failedSheetTransaction = Combinators.combine(sheet, address, IncrementalProperties.inputs())
+                .as((s, a, in) -> new Described("transaction adds a sheet, writes " + s + "!" + a + " and fails", book -> {
+                    List<String> sheetsBefore = book.sheetNames();
+                    try {
+                        book.transaction("import", () -> {
+                            book.addSheet("Tmp");
+                            book.sheet("Tmp").setCell("A1", "1");
+                            book.sheet(s).setCell(a, in);
+                            throw new IllegalArgumentException("import fails");
+                        });
+                    } finally {
+                        assertThat(book.sheetNames()).as("відкат прибирає аркуш, доданий транзакцією").isEqualTo(sheetsBefore);
+                    }
+                }));
+        Arbitrary<Described> traceWrite = Combinators.combine(sheet, address, IncrementalProperties.inputs(), IncrementalProperties.inputs())
+                .as((s, a, in, other) -> new Described("trace listener writes " + s + "!" + a + " while " + a + " = " + in, book -> {
+                    book.setTrace((cell, circular) -> {
+                        IllegalStateException refused = org.assertj.core.api.Assertions.catchThrowableOfType(IllegalStateException.class,
+                                () -> book.sheet(s).setCell("D5", other));
+                        assertThat(refused).as("запис зі слухача перерахунку відхиляється").isNotNull();
+                    });
+                    try {
+                        book.sheet(s).setCell(a, in);
+                    } finally {
+                        book.setTrace(null);
+                    }
+                }));
+        Arbitrary<Described> failedNestedTransaction = Combinators.combine(sheet, address, IncrementalProperties.inputs())
+                .as((s, a, in) -> new Described("outer transaction survives a failed nested one at " + s + "!" + a, book -> {
+                    Map<CellRef, CellView> before = snapshot(book);
+                    try {
+                        book.transaction("outer", () -> {
+                            book.sheet(s).setCell(a, in);
+                            try {
+                                book.transaction("inner", () -> {
+                                    book.sheet(s).setCell("D5", "9");
+                                    throw new IllegalArgumentException("inner fails");
+                                });
+                            } catch (IllegalArgumentException caught) {
+                                // зовнішня дія ловить збій і йде далі: транзакція все одно впаде
+                            }
+                        });
+                        throw new AssertionError("зовнішня транзакція мала впасти");
+                    } catch (IllegalStateException expected) {
+                        assertThat(snapshot(book)).as("збій вкладеної транзакції відкочує й зовнішню").isEqualTo(before);
+                    }
+                }));
         Arbitrary<Described> oversize = sheet.map(s -> new Described("insertRows beyond grid " + s,
                 book -> book.sheet(s).insertRows(1_048_577, 1)));
         return Arbitraries.frequencyOf(
                 Tuple.of(10, write), Tuple.of(2, insertRows), Tuple.of(2, deleteRows), Tuple.of(2, insertColumns),
-                Tuple.of(2, deleteColumns), Tuple.of(3, fill), Tuple.of(2, group), Tuple.of(1, oversize));
+                Tuple.of(2, deleteColumns), Tuple.of(3, fill), Tuple.of(2, group), Tuple.of(1, oversize), Tuple.of(1, failedSheetTransaction),
+                Tuple.of(1, traceWrite), Tuple.of(1, failedNestedTransaction));
     }
 
     private static final java.util.regex.Pattern WHOLE_LINE =
@@ -114,6 +165,51 @@ class HistoryProperties {
 
     private static boolean usesSumShape(String input) {
         return input.contains("SUMIF") || input.contains("AVERAGEIF");
+    }
+
+    /**
+     * SUMIF/AVERAGEIF, чий діапазон умови — вираз: область сум приймає його форму, яка залежить від гілки IF, тож
+     * вставка, що її перетинає, законно змінює результат (DEV-31; найменший приклад — {@code sumIfWhoseReshapedAreaIs...}
+     * у StructuralTest).
+     */
+    private static boolean hasExpressionCriteria(String input) {
+        return EXPRESSION_CRITERIA.matcher(input).find();
+    }
+
+    private static final java.util.regex.Pattern EXPRESSION_CRITERIA =
+            java.util.regex.Pattern.compile("(SUMIF|AVERAGEIF)\\(\\s*IF\\(");
+
+    /** Чи є у формулі виклик SUMIF/AVERAGEIF із трьома аргументами (рахуємо «;» на глибині виклику поза текстом у лапках). */
+    static boolean hasExplicitSumRange(String input) {
+        for (String name : new String[] {"SUMIF(", "AVERAGEIF("}) {
+            int from = 0;
+            while (true) {
+                int start = input.indexOf(name, from);
+                if (start < 0) {
+                    break;
+                }
+                int depth = 1;
+                int separators = 0;
+                boolean quoted = false;
+                for (int i = start + name.length(); i < input.length() && depth > 0; i++) {
+                    char c = input.charAt(i);
+                    if (c == '"') {
+                        quoted = !quoted;
+                    } else if (!quoted && c == '(') {
+                        depth++;
+                    } else if (!quoted && c == ')') {
+                        depth--;
+                    } else if (!quoted && c == ';' && depth == 1) {
+                        separators++;
+                    }
+                }
+                if (separators >= 2) {
+                    return true;
+                }
+                from = start + name.length();
+            }
+        }
+        return false;
     }
 
     /** INDEX і MATCH повертають позицію чи беруть клітинку за позицією; COUNTIF з умовою на порожнє рахує порожні клітинки. */
@@ -187,6 +283,7 @@ class HistoryProperties {
 
 
     /**
+     * DEV-31, DEV-50: винятки з цього відношення описані у відхиленнях.
      * P-11 (метаморфне): вставка рядків чи колонок не змінює значень — кожна непорожня клітинка просто опиняється
      * на зсунутому місці зі старим значенням, а порожні рядки нічого не додають.
      */
@@ -213,6 +310,12 @@ class HistoryProperties {
         // а область сум зсувається разом із вставкою, тож пари «умова — сума» розходяться (DEV-31).
         net.jqwik.api.Assume.that(before.values().stream().noneMatch(
                 view -> usesSumShape(view.input()) && WHOLE_LINE.matcher(view.input()).find()));
+        net.jqwik.api.Assume.that(before.values().stream().noneMatch(
+                view -> usesSumShape(view.input()) && hasExpressionCriteria(view.input())));
+        // SUMIF/AVERAGEIF із явною областю сум: ефективна область сум — це область з кута третього аргумента, але у формі
+        // діапазону умови (DEV-23). Вставка всередині області умови змінює її форму, а область сум залишається на місці,
+        // тож формула законно читає інші клітинки (LibreOffice робить так само). Без третього аргумента відношення діє.
+        net.jqwik.api.Assume.that(before.values().stream().noneMatch(view -> hasExplicitSumRange(view.input())));
         // Функції, чий результат — позиція в діапазоні або кількість порожніх клітинок, вставка порожніх рядків змінює
         // за означенням (DEV-50).
         net.jqwik.api.Assume.that(before.values().stream().noneMatch(view -> dependsOnPositionOrBlanks(view.input())));

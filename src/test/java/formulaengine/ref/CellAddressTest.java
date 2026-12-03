@@ -22,11 +22,12 @@ class CellAddressTest {
     }
 
     @ParameterizedTest
-    @CsvSource(value = {"''", "A", "1", "A0", "1A", "A-1", "A1B", "A1-", "'A1 '", "' A1'", "A1.5", "A+1", "XFE1", "A1048577", "$A$1", "_1", "[1", "`1", "@1", "{1", "A_1"}, quoteCharacter = '\'')
+    @CsvSource(value = {"''", "A", "1", "A0", "1A", "A-1", "A1B", "A1-", "'A1 '", "' A1'", "A1.5", "A+1", "XFE1", "A1048577", "A4294967301", "A99999999999", "$A$1", "_1", "[1", "`1", "@1", "{1", "A_1"}, quoteCharacter = '\'')
     void rejectsMalformedOrOutOfRange(String text) {
         assertThatThrownBy(() -> CellAddress.of(text)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    // DEV-02: Межі сітки
     @Test
     void constructorChecksBounds() {
         assertThatThrownBy(() -> new CellAddress(0, 1)).isInstanceOf(IllegalArgumentException.class);

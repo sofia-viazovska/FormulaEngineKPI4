@@ -148,6 +148,9 @@ final class LibreOffice {
         if (input == null) {
             return "<table:table-cell/>";
         }
+        if (input.startsWith("=")) {
+            return "<table:table-cell table:formula=\"of:=" + escape(input.substring(1)) + "\"/>";
+        }
         if (formulaengine.value.NumberText.parse(input).isPresent()) {
             return "<table:table-cell office:value-type=\"float\" office:value=\"" + input + "\"/>";
         }

@@ -36,6 +36,7 @@ class DependencyExtractorTest {
         assertThat(deps("=SUM([.B:.C])")).containsExactly(dep("B1:C1048576"));
     }
 
+    // DEV-22: Залежності й цикли
     @Test
     void bothBranchesOfIfAndAllNestedArgumentsCount() {
         assertThat(deps("=IF([.A1]>0;[.B1];[.C1])")).containsExactly(dep("A1"), dep("B1"), dep("C1"));
@@ -48,6 +49,7 @@ class DependencyExtractorTest {
         assertThat(deps("=[.A1]+[.A1]*[.A1]")).containsExactly(dep("A1"));
     }
 
+    // DEV-23: Область сум SUMIF
     @Test
     void sumIfSumsAnAreaShapedLikeTheCriteriaRange() {
         assertThat(deps("=SUMIF([.A1:.A3];\">1\";[.C1:.C1])")).containsExactly(dep("A1:A3"), dep("C1:C3"));

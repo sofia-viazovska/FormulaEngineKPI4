@@ -1,6 +1,7 @@
 package formulaengine.differential;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.fail;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import formulaengine.differential.LibreOffice.Observed;
@@ -24,11 +25,13 @@ import org.junit.jupiter.api.Test;
 
 /**
  * D-01, D-02: ті самі формули в нашому двигуні й у LibreOffice. Якщо LibreOffice не знайдено, тести пропускаються
- * (шлях можна задати змінною {@code FORMULAENGINE_SOFFICE}). Звіт — {@code target/differential/report.txt}.
+ * (шлях можна задати змінною {@code FORMULAENGINE_SOFFICE}) із попередженням у консолі; з
+ * {@code -Dformulaengine.requireLibreOffice=true} його відсутність — збій, а не пропуск. Звіт — {@code target/differential/report.txt}.
  */
 class DifferentialTest {
 
     private static final Path WORK = Path.of("target", "differential");
+    private static final String REQUIRE_PROPERTY = "formulaengine.requireLibreOffice";
 
     private static Workbook ourBook(Scenario scenario, boolean viaEdits) {
         Workbook book = new Workbook();
@@ -70,8 +73,7 @@ class DifferentialTest {
         return switch (mine) {
             case NumberValue n -> switch (theirs) {
                 case Observed.Num t -> close(n.value(), t.value());
-                case Observed.Bool t -> close(n.value(), t.number());
-                default -> false;
+                default -> false; // число проти логічного — розбіжність типів, її треба пояснити, а не прощати
             };
             case TextValue s -> switch (theirs) {
                 case Observed.Text t -> s.value().equals(t.value());
@@ -80,7 +82,6 @@ class DifferentialTest {
             };
             case LogicalValue b -> switch (theirs) {
                 case Observed.Bool t -> close(b.value() ? 1 : 0, t.number());
-                case Observed.Num t -> close(b.value() ? 1 : 0, t.value());
                 default -> false;
             };
             case ErrorValue e -> theirs instanceof Observed.Error t && e.code().literal().equals(t.literal());
@@ -89,7 +90,7 @@ class DifferentialTest {
     }
 
     private static boolean close(double a, double b) {
-        return Math.abs(a - b) <= 1e-9 * Math.max(1.0, Math.max(Math.abs(a), Math.abs(b)));
+        return Math.abs(a - b) <= 1e-13 * Math.max(Math.abs(a), Math.abs(b));
     }
 
     record Mismatch(Scenario scenario, String address, String formula, Value ours, Observed theirs) {
@@ -113,8 +114,19 @@ class DifferentialTest {
 
     private static void run(String title, List<Scenario> scenarios, boolean viaEdits) throws IOException, InterruptedException {
         Optional<LibreOffice> libreOffice = LibreOffice.locate();
+        if (libreOffice.isEmpty()) {
+            String warning = "LibreOffice is not installed (set FORMULAENGINE_SOFFICE): the differential tests are skipped, so function values "
+                    + "are not compared with an external reference in this run";
+            if (Boolean.getBoolean(REQUIRE_PROPERTY)) {
+                fail(warning);
+            }
+            System.err.println("WARNING: " + warning + ". Run with -D" + REQUIRE_PROPERTY + "=true to make this a failure.");
+        }
         assumeTrue(libreOffice.isPresent(), "LibreOffice is not installed (set FORMULAENGINE_SOFFICE)");
-        Map<String, Map<String, Observed>> reference = libreOffice.get().evaluate(scenarios, WORK.resolve(title));
+        Files.createDirectories(WORK);
+        // кожен запуск — у власній теці: паралельні тести й повторні запуски не псують файли одне одного
+        Path runDirectory = Files.createTempDirectory(WORK, title + "-");
+        Map<String, Map<String, Observed>> reference = libreOffice.get().evaluate(scenarios, runDirectory);
         List<Mismatch> mismatches = compare(scenarios, reference, viaEdits);
         int total = scenarios.stream().mapToInt(s -> s.formulas().size()).sum();
         Map<String, List<Mismatch>> byDeviation = new TreeMap<>();
@@ -135,14 +147,18 @@ class DifferentialTest {
         }
         report.append("--- explained ---\n");
         byDeviation.forEach((id, list) -> list.forEach(m -> report.append(id).append("  ").append(m).append('\n')));
-        Files.createDirectories(WORK);
-        Files.writeString(WORK.resolve(title + "-report.txt"), report.toString());
+        Files.writeString(runDirectory.resolve("report.txt"), report.toString());
         assertThat(unexplained).as(report.toString()).isEmpty();
     }
 
     @Test
     void curatedFormulasAgreeWithLibreOffice() throws IOException, InterruptedException {
         run("D-01", List.of(CuratedCorpus.scenario()), false);
+    }
+
+    @Test
+    void everyKindOfCellAgreesWithLibreOffice() throws IOException, InterruptedException {
+        run("D-04", List.of(CuratedCorpus.kindsScenario()), false);
     }
 
     @Test

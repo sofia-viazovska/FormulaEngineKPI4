@@ -9,6 +9,7 @@ import static formulaengine.graph.GraphTestSupport.order;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.Test;
 
 /** U/G-тести графа: реєстрація залежностей, пошук залежних, порядок перерахунку і цикли. */
@@ -238,5 +239,129 @@ class DependencyGraphTest {
         graph.setFormula(key("A", "A1"), List.of(dep("B", "A1")), false);
         assertThat(order(graph.plan(List.of(key("B", "A1"))))).containsExactly(key("A", "A1"), key("B", "A1"));
         assertThat(key("A", "B2").toString()).isEqualTo("A!B2");
+    }
+
+    /** Наростаючі підсумки: правка останнього рядка перевіряє лише діапазони, що його охоплюють, і не росте з розміром. */
+    @Test
+    void lookingUpTheDependentsOfTheLastRowOfRunningTotalsExaminesOnlyTheRangesThatCoverIt() {
+        long[] examined = new long[3];
+        int[] sizes = {500, 2000, 8000};
+        for (int s = 0; s < sizes.length; s++) {
+            DependencyGraph graph = new DependencyGraph();
+            for (int row = 1; row <= sizes[s]; row++) {
+                graph.setFormula(key("B" + row), List.of(dep("A1:A" + row)), false);
+            }
+            graph.resetRangesExamined();
+            assertThat(graph.directDependents(key("A" + sizes[s]))).containsExactly(key("B" + sizes[s]));
+            examined[s] = graph.rangesExamined();
+        }
+        assertThat(examined).containsExactly(1, 1, 1);
+    }
+
+    @Test
+    void dependentsThroughRangesMatchAScanOfEveryRegisteredRangeAfterRandomRegistrationsAndRemovals() {
+        java.util.Random random = new java.util.Random(7);
+        DependencyGraph graph = new DependencyGraph();
+        java.util.Map<String, List<Dependency>> registered = new java.util.LinkedHashMap<>();
+        for (int step = 0; step < 400; step++) {
+            String formula = "Z" + (1 + random.nextInt(40));
+            if (random.nextInt(5) == 0) {
+                graph.removeFormula(key(formula));
+                registered.remove(formula);
+                continue;
+            }
+            int c1 = random.nextInt(4);
+            int r1 = 1 + random.nextInt(30);
+            String range = "ABCD".charAt(c1) + "" + r1 + ":" + "ABCD".charAt(c1 + random.nextInt(4 - c1)) + (r1 + random.nextInt(31 - r1));
+            List<Dependency> dependencies = List.of(dep(range), dep("Other", range));
+            graph.setFormula(key(formula), dependencies, false);
+            registered.put(formula, dependencies);
+            for (int probe = 0; probe < 5; probe++) {
+                var cell = key("ABCD".charAt(random.nextInt(4)) + "" + (1 + random.nextInt(32)));
+                java.util.Set<formulaengine.ref.CellRef> expected = new java.util.HashSet<>();
+                registered.forEach((name, list) -> list.forEach(d -> {
+                    if (d.sheet().equals(cell.sheet()) && d.range().contains(cell.address())) {
+                        expected.add(key(name));
+                    }
+                }));
+                assertThat(graph.directDependents(cell)).containsExactlyInAnyOrderElementsOf(expected);
+            }
+        }
+    }
+
+    @Test
+    void rangesOverTheWholeHeightOfTheGridAreIndexedAndForgotten() {
+        DependencyGraph graph = new DependencyGraph();
+        formula(graph, "C1", "A1:B1048576");
+        assertThat(graph.directDependents(key("B1048576"))).containsExactly(key("C1"));
+        assertThat(graph.directDependents(key("A1"))).containsExactly(key("C1"));
+        assertThat(graph.directDependents(key("C5"))).isEmpty();
+        graph.removeFormula(key("C1"));
+        assertThat(graph.directDependents(key("A1"))).isEmpty();
+        assertThat(graph.directDependents(key("B1048576"))).isEmpty();
+    }
+
+    @Test
+    void aCellOutsideARangeExaminesNoRangeAndACellInsideExaminesOnlyThatRange() {
+        DependencyGraph graph = new DependencyGraph();
+        graph.setFormula(key("B1"), List.of(dep("A100:A200")), false);
+        graph.setFormula(key("B2"), List.of(dep("A101:A201")), false);
+        for (int row = 1; row <= 300; row++) {
+            graph.resetRangesExamined();
+            Set<CellRef> found = graph.directDependents(key("A" + row));
+            if (row < 100 || row > 201) {
+                assertThat(found).as("A%d лежить поза обома діапазонами", row).isEmpty();
+                assertThat(graph.rangesExamined()).as("A%d: жоден діапазон не розглядається", row).isZero();
+            } else {
+                assertThat(found).as("A%d", row).isNotEmpty();
+                assertThat(graph.rangesExamined()).as("A%d: розглядаються лише діапазони, що її охоплюють", row).isLessThanOrEqualTo(2);
+            }
+        }
+    }
+
+    /** Після зняття всіх формул граф не тримає жодного запису: ні порожніх множин залежних, ні вузлів індексу діапазонів. */
+    @Test
+    void aGraphWhoseFormulasAreAllRemovedRetainsNothing() {
+        DependencyGraph graph = new DependencyGraph();
+        assertThat(graph.retainedEntries()).isZero();
+        graph.setFormula(key("B1"), List.of(dep("A1"), dep("C1:C3"), dep("D1:D500000")), true);
+        graph.setFormula(key("B2"), List.of(dep("A1"), dep("C1:C3")), false);
+        assertThat(graph.retainedEntries()).isPositive();
+        graph.removeFormula(key("B1"));
+        assertThat(graph.retainedEntries()).as("B2 ще тримає A1 і C1:C3").isPositive();
+        graph.removeFormula(key("B2"));
+        assertThat(graph.retainedEntries()).isZero();
+    }
+
+    @Test
+    void replacingAFormulaWithOtherDependenciesLeavesNoTraceOfTheOldOnes() {
+        DependencyGraph graph = new DependencyGraph();
+        graph.setFormula(key("B1"), List.of(dep("A1"), dep("C1:C3")), false);
+        graph.setFormula(key("B1"), List.of(dep("A2")), false);
+        DependencyGraph fresh = new DependencyGraph();
+        fresh.setFormula(key("B1"), List.of(dep("A2")), false);
+        assertThat(graph.retainedEntries()).isEqualTo(fresh.retainedEntries());
+    }
+
+    /** Вузли індексу діапазонів, що покривали видалений діапазон, зникають, поки інший діапазон аркуша ще живий. */
+    @Test
+    void removingOneRangeClearsItsIndexNodesWhileAnotherRangeOfTheSheetSurvives() {
+        DependencyGraph graph = new DependencyGraph();
+        graph.setFormula(key("B2"), List.of(dep("C1:C3")), false);
+        graph.setFormula(key("B1"), List.of(dep("D1:D500000"), dep("E7:F9")), false);
+        graph.removeFormula(key("B1"));
+        DependencyGraph fresh = new DependencyGraph();
+        fresh.setFormula(key("B2"), List.of(dep("C1:C3")), false);
+        assertThat(graph.retainedEntries()).isEqualTo(fresh.retainedEntries());
+    }
+
+    /** Лічильник записів складається з усіх своїх частин: одна формула з точковою й діапазонною залежністю тримає рівно 9 записів. */
+    @Test
+    void theRetainedEntryCountAddsUpEveryIndexPart() {
+        DependencyGraph graph = new DependencyGraph();
+        graph.setFormula(key("B1"), List.of(dep("A1"), dep("C1:C3")), true);
+        // формула 1 + позначка «==» 1 + точка 1 + аркуш у діапазонах 1 + індекс аркуша 1 + діапазон 1
+        // + вузли дерева діапазонів для рядків 1..3 (два вузли: [1..2] і [3]) 2 + порядок додавання 1
+        assertThat(graph.retainedEntries()).isEqualTo(9);
     }
 }

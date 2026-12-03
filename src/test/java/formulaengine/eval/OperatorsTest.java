@@ -1,3 +1,5 @@
+// DEV-13: 0^0, 0^-1
+// DEV-44: Степені
 package formulaengine.eval;
 
 import static formulaengine.eval.EvalTestSupport.eval;
@@ -33,6 +35,8 @@ class OperatorsTest {
                 .put("Data", "A1", 100);
     }
 
+    // DEV-13: 0^0 = 1, 0^-1 = #DIV/0!
+    // DEV-44: степені: від'ємна основа з дробовим степенем — #NUM!
     @ParameterizedTest(name = "{0} = {1}")
     @CsvSource(delimiter = '|', textBlock = """
             1+2*3        | 7
@@ -70,6 +74,9 @@ class OperatorsTest {
             [.E1]&"x"        | #DIV/0!
             "x"&[.E1]        | #DIV/0!
             """)
+    // DEV-16: Порівняння типів
+    // DEV-45: Логічний тип окремий
+    // DEV-46: Порівняння тексту
     void concatenation(String formula, String expected) {
         assertThat(eval(formula, data())).isEqualTo(expected);
     }
@@ -95,6 +102,7 @@ class OperatorsTest {
             [.E1]=1          | #DIV/0!
             1=[.E1]          | #DIV/0!
             """)
+    // DEV-47: = і <= на числах; імена аркушів
     void comparison(String formula, String expected) {
         assertThat(eval(formula, data())).isEqualTo(expected);
     }
@@ -154,6 +162,7 @@ class OperatorsTest {
             [.A1:.C3]   | A4  | #VALUE!
             [.A1:.C3]   | D3  | #VALUE!
             """)
+    // DEV-15: Неявний перетин
     void implicitIntersection(String formula, String origin, String expected) {
         assertThat(EvalTestSupport.show(EvalTestSupport.value(formula, data(), origin))).isEqualTo(expected);
     }

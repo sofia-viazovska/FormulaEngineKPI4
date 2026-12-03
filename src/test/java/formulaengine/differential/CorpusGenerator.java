@@ -20,7 +20,8 @@ final class CorpusGenerator {
     private static final String[] NUMBERS = {"0", "1", "2", "3", "-1", "0.5", "-2.5", "10", "100", "1000000", "0.1", "7", "2.5", "1.005"};
     private static final String[] TEXTS = {"a", "abc", "hello", "x y", "apple", "banana", "10 apples", "ab", "b"};
     private static final String[] LITERAL_TEXTS = {"a", "abc", "", "hello", "apple", "b"};
-    private static final String[] EXPONENTS = {"-2", "-1", "0", "1", "2", "3", "0.5"};
+    private static final String[] COMPUTED_DATA = {"=\"\"", "=1/0", "=\"\"&\"\""};
+    private static final String[] EXPONENTS = {"0", "1", "2", "3", "0.5"}; // без від'ємних: 0^-n — DEV-44, його перевіряє курований корпус
     private static final String[] CRITERIA = {"\">1\"", "\"<=2\"", "\"<>0\"", "\"a\"", "\"apple\"", "\">=0.5\"", "\"=1\"", "1", "2", "\"abc\"",
             "\"<>\"", "\"\"", "\"<>a\"", "\"=\""};
 
@@ -52,7 +53,9 @@ final class CorpusGenerator {
                 if (random.nextInt(8) == 0) {
                     continue;
                 }
-                data.put(column + row, column.equals("B") ? pick(TEXTS) : pick(NUMBERS));
+                // Дані — не лише константи: порожній текст, логічне значення й помилка — це результат формули, і саме так їх
+                // можна покласти в клітинку; тип значення клітинки так само потрапляє у функції над діапазонами
+                data.put(column + row, random.nextInt(14) == 0 ? pick(COMPUTED_DATA) : column.equals("B") ? pick(TEXTS) : pick(NUMBERS));
             }
         }
         formulaTypes.clear();
@@ -115,7 +118,24 @@ final class CorpusGenerator {
         if (depth == 0) {
             return random.nextInt(3) == 0 ? pick(NUMBERS) : numericLeaf(row);
         }
-        return switch (random.nextInt(12)) {
+        return switch (random.nextInt(24)) {
+            case 12 -> pick("COUNTIF", "AVERAGEIF") + "(" + columnRange(1 + random.nextInt(6)) + ";" + criterion(depth, row) + ")";
+            case 13 -> "INDEX([.A1:.C6];" + (1 + random.nextInt(6)) + ";" + pick("1", "3") + ")";
+            case 14 -> "MATCH(" + numericArgument(depth, row) + ";[.A" + (1 + random.nextInt(3)) + ":.A" + (4 + random.nextInt(3)) + "]"
+                    + pick("", ";1", ";0", ";-1").replace(";-1", random.nextBoolean() ? ";0" : ";1") + ")";
+            case 15 -> pick("LARGE", "SMALL") + "(" + sortedRange(true) + ")";
+            case 16 -> pick("ROUNDUP", "ROUNDDOWN") + "(" + number(depth - 1, row) + ";" + (random.nextInt(7) - 3) + ")";
+            case 17 -> "FIND(" + pick("\"a\"", "\"b\"", "\"lo\"", "\"p\"", "\" \"") + ";" + text(depth - 1, row) + (random.nextBoolean() ? ";" + (1 + random.nextInt(3)) : "") + ")";
+            case 18 -> {
+                int rows = 1 + random.nextInt(4);
+                int first = 1 + random.nextInt(7 - rows);
+                yield "SUMPRODUCT([.A" + first + ":.A" + (first + rows - 1) + "];[.C" + first + ":.C" + (first + rows - 1) + "])";
+            }
+            case 19 -> "RANK([.A" + (1 + random.nextInt(6)) + "];[.A1:.A6]" + pick("", ";0", ";1") + ")";
+            case 20 -> "COUNTA(" + wholeColumnOrRange() + (random.nextBoolean() ? ";" + number(depth - 1, row) : "") + ")";
+            case 21 -> "INT(" + number(depth - 1, row) + ")";
+            case 22 -> "SQRT(" + number(depth - 1, row) + ")";
+            case 23 -> "LEN(" + text(depth - 1, row) + ")";
             case 0 -> aggregate(depth, row);
             case 1 -> sumIf(depth, row);
             case 2 -> "ABS(" + number(depth - 1, row) + ")";
@@ -142,7 +162,16 @@ final class CorpusGenerator {
         if (depth == 0) {
             return random.nextBoolean() ? "\"" + pick(LITERAL_TEXTS) + "\"" : textCell();
         }
-        return switch (random.nextInt(6)) {
+        return switch (random.nextInt(14)) {
+            case 6 -> "RIGHT(" + text(depth - 1, row) + (random.nextBoolean() ? ";" + random.nextInt(6) : "") + ")";
+            case 7 -> "MID(" + text(depth - 1, row) + ";" + (1 + random.nextInt(4)) + ";" + random.nextInt(5) + ")";
+            case 8 -> pick("UPPER", "LOWER", "TRIM") + "(" + text(depth - 1, row) + ")";
+            case 9 -> "SUBSTITUTE(" + text(depth - 1, row) + ";" + pick("\"a\"", "\"b\"", "\"p\"", "\" \"") + ";" + pick("\"x\"", "\"\"", "\"yy\"")
+                    + (random.nextInt(3) == 0 ? ";" + (1 + random.nextInt(2)) : "") + ")";
+            case 10 -> "REPT(" + text(depth - 1, row) + ";" + random.nextInt(4) + ")";
+            case 11 -> "INDEX([.A1:.C6];" + (1 + random.nextInt(6)) + ";2)";
+            case 12 -> "(" + text(depth - 1, row) + "&" + number(depth - 1, row) + ")";
+            case 13 -> "LEFT(" + number(depth - 1, row) + ";" + (1 + random.nextInt(4)) + ")";
             case 0 -> "(" + text(depth - 1, row) + "&" + text(depth - 1, row) + ")";
             case 1 -> "LEFT(" + text(depth - 1, row) + (random.nextBoolean() ? ";" + random.nextInt(6) : "") + ")";
             case 2 -> "IF(" + bool(depth - 1, row) + ";" + text(depth - 1, row) + ";" + text(depth - 1, row) + ")";
@@ -159,7 +188,8 @@ final class CorpusGenerator {
         if (depth == 0) {
             return random.nextBoolean() ? "TRUE()" : "FALSE()";
         }
-        return switch (random.nextInt(8)) {
+        return switch (random.nextInt(9)) {
+            case 8 -> "EXACT(" + text(depth - 1, row) + ";" + text(depth - 1, row) + ")";
             case 0, 1 -> "(" + number(depth - 1, row) + pick("=", "<>", "<", "<=", ">", ">=") + number(depth - 1, row) + ")";
             case 2 -> "(" + text(depth - 1, row) + pick("=", "<>", "<", "<=", ">", ">=") + text(depth - 1, row) + ")";
             case 3 -> (random.nextBoolean() ? "AND(" : "OR(") + logicalArguments(depth, row) + ")";
@@ -192,7 +222,29 @@ final class CorpusGenerator {
         for (int i = 0; i < count; i++) {
             parts.add(random.nextInt(3) == 0 ? wholeColumnOrRange() : number(depth - 1, row));
         }
-        return pick("SUM", "AVERAGE", "MIN", "MAX", "COUNT") + "(" + String.join(";", parts) + ")";
+        return pick("SUM", "AVERAGE", "MIN", "MAX", "COUNT", "PRODUCT", "MEDIAN") + "(" + String.join(";", parts) + ")";
+    }
+
+    private String criterion(int depth, int row) {
+        return random.nextInt(6) == 0 ? number(depth - 1, row) : pick(CRITERIA);
+    }
+
+    private String columnRange(int column) {
+        char letter = "ABC".charAt(column % 3);
+        int row1 = 1 + random.nextInt(6);
+        int row2 = row1 + random.nextInt(7 - row1);
+        return "[." + letter + row1 + ":." + letter + row2 + "]";
+    }
+
+    /** Діапазон зі стовпця A (там завжди числа) і номер, що вміщується в нього: {@code діапазон;k}. */
+    private String sortedRange(boolean withIndex) {
+        int row1 = 1 + random.nextInt(6);
+        int row2 = row1 + random.nextInt(7 - row1);
+        return "[.A" + row1 + ":.A" + row2 + "];" + (1 + random.nextInt(row2 - row1 + 1));
+    }
+
+    private String numericArgument(int depth, int row) {
+        return random.nextBoolean() ? number(0, row) : pick(NUMBERS);
     }
 
     private String sumIf(int depth, int row) {
@@ -216,8 +268,8 @@ final class CorpusGenerator {
             default -> ";FALSE()";
         };
         // ключ — лише аркушне значення чи посилання: порожній результат вкладеного VLOOKUP LibreOffice читає як 0, а ми — як порожній ключ
-        String key = random.nextBoolean() ? number(0, row) : text(0, row);
+        String key = random.nextBoolean() ? number(0, row) : "\"" + pick(TEXTS) + "\"";
         int column = numericResult ? (random.nextBoolean() ? 1 : 3) : 2;
-        return "VLOOKUP(" + key + ";" + table + ";" + (random.nextInt(12) == 0 ? 1 + random.nextInt(4) : column) + tail + ")";
+        return "VLOOKUP(" + key + ";" + table + ";" + column + tail + ")";
     }
 }

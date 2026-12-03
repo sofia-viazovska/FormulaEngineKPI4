@@ -13,7 +13,9 @@ import formulaengine.workbook.Workbook;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.SequenceInputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
@@ -34,8 +36,15 @@ class PersistenceTest {
         return out.toByteArray();
     }
 
+    /** Завантаження, після якого значення мусять дорівнювати перерахунку з нуля (оракул не бере участі в читанні файлу). */
+    private static Workbook reload(byte[] bytes) throws IOException {
+        Workbook loaded = Workbook.load(new ByteArrayInputStream(bytes));
+        formulaengine.workbook.FromScratch.assertMatches(loaded);
+        return loaded;
+    }
+
     private static Workbook load(String json) throws IOException {
-        return Workbook.load(new ByteArrayInputStream(json.getBytes(StandardCharsets.UTF_8)));
+        return reload(json.getBytes(StandardCharsets.UTF_8));
     }
 
     private static Workbook sample() {
@@ -54,6 +63,7 @@ class PersistenceTest {
         return book;
     }
 
+    // DEV-35: Файл книги
     @Test
     void theFileFormatIsStableAndSortedLikeThis() throws IOException {
         Workbook book = new Workbook();
@@ -73,7 +83,7 @@ class PersistenceTest {
     void anEmptyBookRoundTrips() throws IOException {
         byte[] bytes = save(new Workbook());
         assertThat(new String(bytes, StandardCharsets.UTF_8)).isEqualTo("{\"formatVersion\":1,\"sheets\":[],\"versions\":[]}");
-        Workbook loaded = Workbook.load(new ByteArrayInputStream(bytes));
+        Workbook loaded = reload(bytes);
         assertThat(loaded.sheetNames()).isEmpty();
         assertThat(loaded.versions().list()).isEmpty();
     }
@@ -81,7 +91,7 @@ class PersistenceTest {
     @Test
     void loadingRestoresSheetsTextsValuesAndVersions() throws IOException {
         Workbook original = sample();
-        Workbook loaded = Workbook.load(new ByteArrayInputStream(save(original)));
+        Workbook loaded = reload(save(original));
         assertThat(loaded.sheetNames()).containsExactly("S", "T");
         for (String name : original.sheetNames()) {
             assertThat(loaded.sheet(name).cells()).isEqualTo(original.sheet(name).cells());
@@ -99,13 +109,13 @@ class PersistenceTest {
     @Test
     void savingWhatWasLoadedGivesTheSameBytes() throws IOException {
         byte[] first = save(sample());
-        assertThat(save(Workbook.load(new ByteArrayInputStream(first)))).isEqualTo(first);
+        assertThat(save(reload(first))).isEqualTo(first);
         assertThat(save(sample())).isEqualTo(first);
     }
 
     @Test
     void aLoadedBookHasNoUndoHistoryButWorksNormallyAndKeepsItsVersions() throws IOException {
-        Workbook loaded = Workbook.load(new ByteArrayInputStream(save(sample())));
+        Workbook loaded = reload(save(sample()));
         assertThat(loaded.canUndo()).isFalse();
         assertThat(loaded.history()).isEmpty();
         loaded.sheet("S").setCell("A1", "100");
@@ -120,7 +130,7 @@ class PersistenceTest {
 
     @Test
     void loadingDoesNotNotifyAnybodyAndAddsNoJournalEntries() throws IOException {
-        Workbook loaded = Workbook.load(new ByteArrayInputStream(save(sample())));
+        Workbook loaded = reload(save(sample()));
         assertThat(loaded.history()).isEmpty();
         assertThat(loaded.versions().list()).hasSize(2);
     }
@@ -278,5 +288,36 @@ class PersistenceTest {
             assertThat(e.offset()).isEqualTo(-1);
             assertThat(e.getMessage()).doesNotContain("offset");
         });
+    }
+
+    @Test
+    void loadingReadsTheWholeStreamWhenItArrivesInPieces() throws IOException {
+        byte[] bytes = save(sample());
+        InputStream inPieces = new SequenceInputStream(
+                new ByteArrayInputStream(bytes, 0, 10), new ByteArrayInputStream(bytes, 10, bytes.length - 10));
+        assertThat(save(Workbook.load(inPieces))).isEqualTo(bytes);
+    }
+
+    @Test
+    void theMessageNamesTheMemberThatIsMissingAndTheSheetNameThatIsNotAllowed() {
+        assertThatThrownBy(() -> load(BASE.replace("\"input\":\"1\"},{", "\"inpux\":\"1\"},{")))
+                .isInstanceOf(SnapshotFormatException.class).hasMessageContaining("lacks the member 'input'");
+        assertThatThrownBy(() -> load(BASE.replace("\"name\":\"S\"", "\"name\":\"\"")))
+                .isInstanceOf(SnapshotFormatException.class).hasMessageContaining("empty or duplicate sheet name");
+    }
+
+    /** Файл більший за будь-який внутрішній буфер читання (8 КБ) завантажується повністю. */
+    @Test
+    void aFileLargerThanTheReadBufferRoundTrips() throws IOException {
+        Workbook book = new Workbook();
+        Sheet s = book.addSheet("S");
+        for (int row = 1; row <= 600; row++) {
+            s.setCell("A" + row, "text number " + row);
+        }
+        byte[] bytes = save(book);
+        assertThat(bytes.length).isGreaterThan(8192);
+        Workbook loaded = Workbook.load(new ByteArrayInputStream(bytes));
+        assertThat(loaded.sheet("S").cells()).hasSize(600);
+        assertThat(loaded.sheet("S").getValue("A600")).isEqualTo(new formulaengine.value.TextValue("text number 600"));
     }
 }

@@ -73,6 +73,9 @@ final class MapBook implements CellReader {
     @Override
     public List<Value> read(String sheet, RangeAddress range) {
         rangeReads.add(range);
+        if (range.cellCount() > MAX_RANGE_CELLS) {
+            throw new formulaengine.eval.RangeTooLargeException(range.cellCount());
+        }
         List<Value> result = new ArrayList<>();
         for (int row = range.topLeft().row(); row <= range.bottomRight().row(); row++) {
             for (int column = range.topLeft().column(); column <= range.bottomRight().column(); column++) {

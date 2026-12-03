@@ -2,19 +2,21 @@ package formulaengine.persist;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import formulaengine.workbook.Workbook;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
 /**
- * FI-04: модель збою при записі файлу. Запис обривається на кожному байті (і викидом винятку, і {@link Error});
+ * FI-08: модель збою при записі файлу. Запис обривається на кожному байті (і викидом винятку, і {@link Error});
  * після кожного обриву файл або повністю старий, або повністю новий, а тимчасових файлів не лишається.
  */
 class AtomicSaveTest {
@@ -153,5 +155,42 @@ class AtomicSaveTest {
         try (OutputStream out = failingAfter(real, allowed, asError)) {
             out.write(newContent());
         }
+    }
+
+    // DEV-55: Збереження файлу: модель збою
+    @Test
+    void savingOverAFileKeepsItsPermissions() throws IOException {
+        assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"), "POSIX permissions only");
+        Path file = dir.resolve("book.json");
+        Files.writeString(file, "old");
+        Files.setPosixFilePermissions(file, PosixFilePermissions.fromString("rwxr-x---")); // не збігається з правами нового файлу за жодної звичайної umask
+        sample("1").saveToFile(file);
+        assertThat(PosixFilePermissions.toString(Files.getPosixFilePermissions(file))).isEqualTo("rwxr-x---");
+    }
+
+    // DEV-55: Збереження файлу: модель збою
+    @Test
+    void savingThroughASymbolicLinkChangesTheTargetAndKeepsTheLink() throws IOException {
+        Path target = dir.resolve("target.json");
+        Path link = dir.resolve("link.json");
+        Files.writeString(target, "old");
+        try {
+            Files.createSymbolicLink(link, target);
+        } catch (UnsupportedOperationException | IOException cannotLink) {
+            assumeTrue(false, "символьні посилання недоступні");
+        }
+        sample("1").saveToFile(link);
+        assertThat(Files.isSymbolicLink(link)).as("посилання лишилося посиланням").isTrue();
+        assertThat(Files.readString(target)).as("змінився цільовий файл").isNotEqualTo("old").contains("\"1\"");
+    }
+
+    // DEV-55: Збереження файлу: модель збою
+    @Test
+    void aNewFileGetsTheDefaultPermissionsOfTheDirectory() throws IOException {
+        assumeTrue(dir.getFileSystem().supportedFileAttributeViews().contains("posix"), "POSIX permissions only");
+        Path plain = Files.createFile(dir.resolve("plain.json"));
+        Path saved = dir.resolve("saved.json");
+        sample("1").saveToFile(saved);
+        assertThat(Files.getPosixFilePermissions(saved)).isEqualTo(Files.getPosixFilePermissions(plain));
     }
 }

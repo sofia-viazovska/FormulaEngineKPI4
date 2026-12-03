@@ -2,6 +2,7 @@ package formulaengine.workbook;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import formulaengine.eval.Evaluator;
 import formulaengine.eval.FormulaEvaluator;
@@ -287,5 +288,190 @@ class MutationLifecycleTest {
         ChangeSet[] inside = new ChangeSet[1];
         book.transaction("tx", () -> inside[0] = s.insertRows(1, 1));
         assertThat(inside[0].isEmpty()).isTrue();
+    }
+
+    // ---- виклики під час зміни, що триває: одна таблиця дозволів (DEV-26, DEV-28)
+
+    // DEV-26: Додавання аркуша (відкат прибирає аркуш, доданий транзакцією)
+    @Test
+    void aSheetAddedInsideAFailedTransactionIsRemovedByTheRollback() {
+        s.setCell("A1", "=[$Data.B1]+1");
+        assertThatThrownBy(() -> book.transaction("add a sheet, then fail", () -> {
+            book.addSheet("Data");
+            throw new IllegalStateException("the action fails after adding the sheet");
+        })).isInstanceOf(IllegalStateException.class);
+        assertThat(book.hasSheet("Data")).isFalse();
+        assertThat(s.getValue("A1")).isEqualTo(new formulaengine.value.ErrorValue(formulaengine.value.ErrorCode.REF));
+    }
+
+    // DEV-26: дескриптор аркуша, що зник після відкоту, не працює: кожен виклик кидає IllegalArgumentException
+    @Test
+    void aSheetHandleOfARolledBackSheetRefusesEveryCallWithAClearError() {
+        formulaengine.workbook.Sheet[] stale = new formulaengine.workbook.Sheet[1];
+        assertThatThrownBy(() -> book.transaction("add a sheet, then fail", () -> {
+            stale[0] = book.addSheet("Data");
+            stale[0].setCell("A1", "1");
+            throw new IllegalStateException("fails");
+        })).isInstanceOf(IllegalStateException.class);
+        formulaengine.ref.CellAddress a1 = formulaengine.ref.CellAddress.of("A1");
+        formulaengine.ref.RangeAddress range = new formulaengine.ref.RangeAddress(a1, a1);
+        assertThatThrownBy(() -> stale[0].getValue("A1")).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("no such sheet");
+        assertThatThrownBy(() -> stale[0].getCell("A1")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> stale[0].setCell("A1", "2")).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> stale[0].clear(a1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> stale[0].cells()).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> stale[0].insertRows(1, 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> stale[0].deleteRows(1, 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> stale[0].insertColumns(1, 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> stale[0].deleteColumns(1, 1)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> stale[0].fill(range, range)).isInstanceOf(IllegalArgumentException.class);
+        // книга після цього цілком придатна: те саме ім'я можна використати знову
+        book.addSheet("Data").setCell("A1", "5");
+        assertThat(book.sheet("Data").getValue("A1")).isEqualTo(num(5));
+    }
+
+    @Test
+    void aTransactionThatAddedASheetAndFailedCanBeRepeatedWithoutADuplicateSheetError() {
+        Runnable addAndFail = () -> assertThatThrownBy(() -> book.transaction("import", () -> {
+            book.addSheet("Data");
+            throw new IllegalStateException("fails");
+        })).hasMessage("fails");
+        addAndFail.run();
+        addAndFail.run();
+        assertThat(book.sheetNames()).containsExactly("S");
+    }
+
+    @Test
+    void aSheetAddedInsideACommittedTransactionStaysAndRecalculatesTheFormulasThatNamedIt() {
+        s.setCell("A1", "=[$Data.B1]+1");
+        book.transaction("import", () -> book.addSheet("Data").setCell("B1", "4"));
+        assertThat(s.getValue("A1")).isEqualTo(num(5));
+    }
+
+    @Test
+    void aTraceListenerMayReadWhileTheWorkbookRecalculates() {
+        s.setCell("A1", "1");
+        s.setCell("B1", "=[.A1]");
+        List<Object> read = new ArrayList<>();
+        book.setTrace((cell, circular) -> read.add(s.getValue("A1")));
+        s.setCell("A1", "2");
+        assertThat(read).containsExactly(num(2));
+    }
+
+    @Test
+    void aTraceListenerWriteIsRefusedWithAMessageThatNamesThePhase() {
+        s.setCell("A1", "1");
+        s.setCell("B1", "=[.A1]");
+        s.setCell("D1", "=[.C1]*10");
+        Throwable[] refused = new Throwable[1];
+        book.setTrace((cell, circular) -> {
+            if (refused[0] == null) {
+                refused[0] = catchThrowable(() -> s.setCell("C1", "=[.A1]+100"));
+            }
+        });
+        s.setCell("A1", "2");
+        assertThat(refused[0]).isInstanceOf(IllegalStateException.class).hasMessageContaining("recalculating");
+        assertThat(s.getCell("C1").input()).isEmpty();
+        assertThat(s.getValue("D1")).isEqualTo(num(0));
+    }
+
+    @Test
+    void aTraceListenerThatDoesNotCatchTheRefusalRollsTheWholeChangeBack() {
+        s.setCell("A1", "1");
+        s.setCell("B1", "=[.A1]");
+        book.setTrace((cell, circular) -> s.setCell("C1", "5"));
+        assertThatThrownBy(() -> s.setCell("A1", "2")).isInstanceOf(IllegalStateException.class);
+        assertThat(s.getCell("A1").input()).isEqualTo("1");
+        assertThat(s.getValue("B1")).isEqualTo(num(1));
+    }
+
+    @Test
+    void aTraceListenerThatClearsAFormulaCellStillWaitingForItsTurnIsRefusedNotAnInternalError() {
+        s.setCell("A1", "1");
+        s.setCell("B1", "=[.A1]+1");
+        s.setCell("C1", "=[.B1]+1");
+        Throwable[] refused = new Throwable[1];
+        book.setTrace((cell, circular) -> {
+            if (refused[0] == null) {
+                refused[0] = catchThrowable(() -> s.setCell("C1", ""));
+            }
+        });
+        s.setCell("A1", "2");
+        assertThat(refused[0]).isInstanceOf(IllegalStateException.class);
+        assertThat(s.getValue("C1")).isEqualTo(num(4));
+    }
+
+    @Test
+    void aFailedNestedTransactionFailsTheOuterOneAndNeitherWriteIsCommitted() {
+        Throwable outer = catchThrowable(() -> book.transaction("outer", () -> {
+            s.setCell("A1", "1");
+            catchThrowable(() -> book.transaction("inner", () -> {
+                s.setCell("A2", "2");
+                throw new IllegalArgumentException("the inner action fails");
+            }));
+        }));
+        assertThat(outer).isInstanceOf(IllegalStateException.class);
+        assertThat(s.getCell("A1").input()).isEmpty();
+        assertThat(s.getCell("A2").input()).isEmpty();
+        assertThat(book.canUndo()).isFalse();
+    }
+
+    @Test
+    void historyAndSavingAreRefusedInsideATransactionAndAnEmptyChangeSetMeansDeferred() {
+        s.setCell("A1", "1");
+        book.versions().save("v1");
+        book.undo();
+        book.transaction("tx", () -> {
+            assertThatThrownBy(() -> book.undo()).isInstanceOf(IllegalStateException.class).hasMessageContaining("inside a transaction");
+            assertThatThrownBy(() -> book.redo()).isInstanceOf(IllegalStateException.class).hasMessageContaining("inside a transaction");
+            assertThatThrownBy(() -> book.versions().save("v2")).isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> book.save(new java.io.ByteArrayOutputStream())).isInstanceOf(IllegalStateException.class);
+            assertThat(s.setCell("A2", "2")).isInstanceOf(SetCellResult.Deferred.class);
+            assertThat(s.insertRows(1, 1).isEmpty()).isTrue();
+            assertThat(book.transaction("nested", () -> s.setCell("A3", "3")).isEmpty()).isTrue();
+        });
+        assertThat(book.history()).as("одна операція транзакції (setCell A1 скасовано)").hasSize(1);
+    }
+
+    @Test
+    void listenersSeeTheEventsOfTwoListenerWritesInTheOrderTheyWereCommitted() {
+        book.subscribe(changes -> {
+            if (changes.changes().get(0).cell().toString().equals("S!A1")) {
+                s.setCell("B1", "1");
+                s.setCell("C1", "2");
+            }
+        });
+        List<String> seen = new ArrayList<>();
+        book.subscribe(changes -> seen.add(changes.changes().get(0).cell().toString()));
+        s.setCell("A1", "1");
+        assertThat(seen).containsExactly("S!A1", "S!B1", "S!C1");
+    }
+
+    @Test
+    void savingToAFileInsideATransactionIsRefusedAndWritesNothing(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
+        java.nio.file.Path file = dir.resolve("book.json");
+        book.transaction("tx", () ->
+                assertThatThrownBy(() -> book.saveToFile(file)).isInstanceOf(IllegalStateException.class).hasMessageContaining("inside a transaction"));
+        assertThat(file).doesNotExist();
+        assertThat(dir.toFile().list()).as("ні файлу, ні тимчасового файлу").isEmpty();
+    }
+
+    @Test
+    void anErrorThrownByAListenerDropsTheEventsStillWaitingAndLaterChangesAreDeliveredAlone() {
+        List<String> seen = new ArrayList<>();
+        boolean[] first = {true};
+        book.subscribe(changes -> {
+            if (first[0]) {
+                first[0] = false;
+                s.setCell("B1", "2"); // стає в чергу за поточною подією
+                throw new StackOverflowError("injected by the listener");
+            }
+        });
+        book.subscribe(changes -> changes.changes().forEach(change -> seen.add(change.cell().address().toString())));
+        assertThatThrownBy(() -> s.setCell("A1", "1")).isInstanceOf(StackOverflowError.class);
+        seen.clear();
+        s.setCell("C1", "3");
+        assertThat(seen).as("лише подія C1: подія B1, що чекала в черзі, відкинута, а не доставлена згодом").containsExactly("C1");
+        assertThat(s.getCell("B1").input()).as("сама клітинка B1 записана").isEqualTo("2");
     }
 }

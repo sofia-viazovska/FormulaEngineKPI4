@@ -12,12 +12,12 @@ import java.util.Map;
  * наївним обчислювачем без графа залежностей. Приклад-тести викликають це в {@code @AfterEach}, тож кожен
  * їхній сценарій додатково звіряється з оракулом без жодного нового вхідного прикладу.
  */
-final class FromScratch {
+public final class FromScratch {
 
     private FromScratch() {
     }
 
-    static void assertMatches(Workbook book) {
+    public static void assertMatches(Workbook book) {
         Map<CellRef, CellView> state = new LinkedHashMap<>();
         for (String sheet : book.sheetNames()) {
             book.cells(sheet).forEach((address, view) -> state.put(new CellRef(sheet, address), view));

@@ -25,6 +25,7 @@ class IndexAndMatchTest {
         assertThat(eval("INDEX([.A1:.C3];3;3)", grid())).isEqualTo("9");
     }
 
+    // DEV-48: INDEX без стовпця; UPPER/LOWER від логічного значення
     @Test
     void indexWithoutAColumnOverATwoDimensionalRangeWouldBeAWholeRowSoItIsAValueError() {
         assertThat(eval("INDEX([.A1:.C3];2)", grid())).isEqualTo("#VALUE!");
@@ -81,6 +82,8 @@ class IndexAndMatchTest {
     void indexNeedsTwoOrThreeArguments() {
         assertThat(eval("INDEX([.A1:.C3])", grid())).isEqualTo("#VALUE!");
         assertThat(eval("INDEX([.A1:.C3];1;1;1)", grid())).isEqualTo("#VALUE!");
+        // у двовимірному діапазоні четвертий аргумент не змінює результату, тож перевіряємо ряд: там зайвий аргумент дав би значення
+        assertThat(eval("INDEX([.A1:.A5];2;1;1)", ascending())).isEqualTo("#VALUE!");
     }
 
     /** A1:A5 = 1 3 5 7 9, зростаючий ряд. */
@@ -195,5 +198,39 @@ class IndexAndMatchTest {
     void matchNeedsTwoOrThreeArguments() {
         assertThat(eval("MATCH(1)", ascending())).isEqualTo("#VALUE!");
         assertThat(eval("MATCH(1;[.A1:.A2];0;1)", ascending())).isEqualTo("#VALUE!");
+    }
+
+    @Test
+    void matchWithAnEmptyKeyCellFindsTheEmptyText() {
+        // C1 порожня, A2 містить порожній текст; точний пошук читає порожній ключ як порожній текст (DEV-49); LibreOffice дає 2
+        MapBook book = MapBook.cells("A1", 5, "A2", "", "A3", "x");
+        assertThat(eval("MATCH([.C1];[.A1:.A3];0)", book)).isEqualTo("2");
+    }
+
+    // DEV-58: порожній ключ у пошуку
+    @Test
+    void anEmptyKeyIsEmptyTextInEveryMatchType() {
+        MapBook book = MapBook.cells("A1", "", "A2", "a", "A3", "b", "B1", 1, "B2", 2, "B3", 3);
+        assertThat(eval("MATCH([.Z1];[.A1:.A3];0)", book)).as("точний").isEqualTo("1");
+        assertThat(eval("MATCH([.Z1];[.A1:.A3];1)", book)).as("за зростанням: порожній текст перший").isEqualTo("1");
+        assertThat(eval("MATCH([.Z1];[.B1:.B3];1)", book)).as("числа не порівнюються з текстом").isEqualTo("#N/A");
+        assertThat(eval("MATCH([.Z1];[.B1:.B3];0)", book)).isEqualTo("#N/A");
+    }
+
+    /** Пошук у цілому стовпці читає лише використану область, а не мільйон оголошених рядків. */
+    @Test
+    void matchOverAWholeColumnReadsOnlyTheUsedArea() {
+        MapBook book = MapBook.cells("A1", 1, "A2", 2, "A3", 3);
+        assertThat(eval("MATCH(99;[.A1:.A1048576];0)", book)).isEqualTo("#N/A");
+        assertThat(book.cellReads).as("точний пошук").isLessThan(100);
+        book.cellReads = 0;
+        assertThat(eval("MATCH(99;[.A1:.A1048576];1)", book)).isEqualTo("3");
+        assertThat(book.cellReads).as("пошук у відсортованому ряду").isLessThan(100);
+        book.cellReads = 0;
+        assertThat(eval("MATCH(99;[.A1:.A1048576];-1)", book)).isEqualTo("#N/A");
+        assertThat(book.cellReads).as("пошук у спадному ряду").isLessThan(100);
+        MapBook row = MapBook.cells("A1", 1, "B1", 2, "C1", 3);
+        assertThat(eval("MATCH(99;[.A1:.XFD1];0)", row)).isEqualTo("#N/A");
+        assertThat(row.cellReads).as("цілий рядок").isLessThan(100);
     }
 }

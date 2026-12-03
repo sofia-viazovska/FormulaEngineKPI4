@@ -3,6 +3,7 @@ package formulaengine.eval;
 import static formulaengine.eval.EvalTestSupport.eval;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.Collections;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -81,7 +82,7 @@ class BoundaryBehaviourTest {
             MOD(7;-3)                  | -2
             MOD(5.5;2)                 | 1.5
             MOD(-5.5;2)                | 0.5
-            MOD(1E300;1E-300)          | #NUM!
+            MOD(1E300;1E-300)          | #VALUE!
             MOD(7;0)                   | #DIV/0!
             """)
     void modFollowsTheDefinitionWithTheQuotientRoundedTo15Digits(String formula, String expected) {
@@ -372,5 +373,88 @@ class BoundaryBehaviourTest {
             """)
     void hugeDateArgumentsAreNumErrorsAndFractionsAreTruncated(String formula, String expected) {
         assertThat(eval(formula, data())).isEqualTo(expected);
+    }
+
+    @Test
+    void modOfThreeTenthsByOneTenthIsZero() {
+        // 0.3 / 0.1 у двійковій арифметиці дорівнює 2.9999999999999996; остача рахується в десятковому записі (DEV-38), як у LibreOffice
+        assertThat(eval("MOD(0.3;0.1)")).isEqualTo("0");
+    }
+
+    @Test
+    void aCallWithTheMaximumOfThirtyArgumentsUsesEveryArgument() {
+        String thirtyOnes = String.join(";", Collections.nCopies(30, "1"));
+        assertThat(eval("SUM(" + thirtyOnes + ")")).isEqualTo("30");
+    }
+
+    @Test
+    void modWithTwoErrorArgumentsReturnsTheLeftOne() {
+        // DEV-39: коли помилка в двох аргументах, перемагає ліва
+        assertThat(eval("MOD(1/0;NOSUCH())")).isEqualTo("#DIV/0!");
+    }
+
+    // DEV-57: Логічні клітинки в діапазонах
+    @Test
+    void averageSkipsALogicalCellReadThroughAReference() {
+        // NumberSequence (6.3.7): TRUE в A1 пропускається, тож середнє A1:A2 — це середнє однієї трійки
+        assertThat(eval("AVERAGE([.A1:.A2])", MapBook.cells("A1", true, "A2", 3))).isEqualTo("3");
+    }
+
+    @Test
+    void substituteChecksTheLengthOfTheReplacedTextAtTheLimitForEachInstanceRule() {
+        String text = "\"x\"&REPT(\"a\";10001)&\"x\""; // 10003 символи, два входження "x"
+        assertThat(eval("LEN(SUBSTITUTE(" + text + ";\"x\";REPT(\"y\";11383)))")).as("усі: 10003 + 2 × 11382 = 32767").isEqualTo("32767");
+        assertThat(eval("SUBSTITUTE(" + text + ";\"x\";REPT(\"y\";11384))")).as("усі: 32769").isEqualTo("#VALUE!");
+        assertThat(eval("LEN(SUBSTITUTE(" + text + ";\"x\";REPT(\"y\";22765);2))")).as("друге: 10002 + 22765 = 32767").isEqualTo("32767");
+        assertThat(eval("SUBSTITUTE(" + text + ";\"x\";REPT(\"y\";22766);2)")).as("друге: 32768").isEqualTo("#VALUE!");
+        assertThat(eval("LEN(SUBSTITUTE(" + text + ";\"x\";REPT(\"y\";32767);3))")).as("третього входження немає: текст без змін")
+                .isEqualTo("10003");
+    }
+
+    // DEV-38: MOD
+    @ParameterizedTest(name = "{0} = {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+            MOD(3000000000000008;3)        | 2
+            MOD(1000000000000001;2)        | 1
+            MOD(9007199254740991;7)        | 3
+            MOD(9007199254740991;-7)       | -4
+            MOD(9007199254740992;7)        | 0
+            MOD(1E20;3)                    | 0
+            MOD(-1E20;3)                   | 0
+            MOD(1E300;0.00001)             | 0
+            MOD(1E308;1E-10)               | #VALUE!
+            MOD(-1E308;1E-10)              | #VALUE!
+            """)
+    void modOfIntegersIsExactBelowTwoToThe53AndZeroForQuotientsWithoutFractionDigits(String formula, String expected) {
+        assertThat(eval(formula, data())).isEqualTo(expected);
+    }
+
+    // DEV-59: Довжина тексту
+    @Test
+    void concatenationIsAnErrorOnlyWhenTheResultOutgrowsTheLimitCountingCharactersNotUtf16Units() {
+        assertThat(eval("LEN(REPT(\"a\";32766)&\"b\")")).as("рівно 32767").isEqualTo("32767");
+        assertThat(eval("REPT(\"a\";32767)&\"b\"")).as("32768").isEqualTo("#VALUE!");
+        assertThat(eval("\"b\"&REPT(\"a\";32767)")).isEqualTo("#VALUE!");
+        assertThat(eval("LEN(REPT(\"😀\";16383)&REPT(\"😀\";16384))")).as("32767 символів, 65534 одиниці UTF-16").isEqualTo("32767");
+        assertThat(eval("REPT(\"😀\";16384)&REPT(\"😀\";16384)")).as("32768 символів").isEqualTo("#VALUE!");
+    }
+
+    /** Дробовий номер чи позиція округлюється вниз ДО перевірки меж: 3,5 у діапазоні з трьох клітинок — це третя. */
+    @Test
+    void fractionalPositionsAreRoundedDownBeforeTheRangeIsChecked() {
+        MapBook book = data();
+        assertThat(eval("LARGE([.A1:.A3];3.5)", book)).as("K = 3,5 це 3: найменше з трьох").isEqualTo("1");
+        assertThat(eval("SMALL([.A1:.A3];3.5)", book)).isEqualTo("3");
+        assertThat(eval("VLOOKUP(2;[.A1:.C3];3.9;FALSE())", book)).as("стовпець 3,9 це третій").isEqualTo("20");
+        assertThat(eval("FIND(\"c\";\"abc\";3.5)")).as("початок 3,5 це 3").isEqualTo("3");
+    }
+
+    /** Тип порівняння в MATCH задає знак, а не ціла частина: 0,5 — це «найбільше не більше за ключ», а не точний пошук. */
+    @Test
+    void theMatchTypeIsReadByItsSignNotByItsIntegerPart() {
+        MapBook book = data();
+        assertThat(eval("MATCH(2.5;[.A1:.A3];0.5)", book)).isEqualTo("2");
+        assertThat(eval("MATCH(2.5;[.A1:.A3];-0.5)", MapBook.cells("A1", 3, "A2", 2, "A3", 1))).as("−0,5 це «найменше не менше за ключ»").isEqualTo("1");
+        assertThat(eval("MATCH(2.5;[.A1:.A3];0)", book)).isEqualTo("#N/A");
     }
 }

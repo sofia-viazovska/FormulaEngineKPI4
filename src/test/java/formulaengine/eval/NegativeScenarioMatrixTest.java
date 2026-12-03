@@ -48,7 +48,7 @@ class NegativeScenarioMatrixTest {
                 "B1", "apple", "B2", "Banana", "B3", "apple", "B4", 10, "B5", "",
                 "C1", 10, "C2", 20, "C3", 30,
                 "E1", formulaengine.value.ErrorValue.DIV0,
-                "G7", "z")
+                "G7", "z", "H1", true, "H2", false, "H3", 0.6)
                 .put("Data", "A1", 100);
     }
 
@@ -127,8 +127,45 @@ class NegativeScenarioMatrixTest {
             "COUNTA/0", "1",
             "COUNTA/1", "2");
 
-    private static String expectedForErrorArgument(Spec spec, int position) {
-        return ERROR_ARGUMENT_EXCEPTIONS.getOrDefault(spec.name() + "/" + position, "#DIV/0!");
+    private static String expectedForErrorArgument(Spec spec, int position, String errorCode) {
+        return ERROR_ARGUMENT_EXCEPTIONS.getOrDefault(spec.name() + "/" + position, errorCode);
+    }
+
+    /**
+     * Дві помилки: {@code 1/0} зліва й {@code NOSUCH()} справа в перших двох позиціях. Перемагає ліва (DEV-39), крім
+     * функцій, що помилок не повертають, а рахують (COUNT, COUNTA), і ISERROR/ISBLANK, які мають один аргумент.
+     */
+    static Stream<Arguments> twoErrorArguments() {
+        List<Arguments> cases = new ArrayList<>();
+        for (Spec spec : SPECS) {
+            if (spec.max() == 1 || spec.max() == 0) {
+                continue;
+            }
+            int arguments = Math.max(spec.min(), 2);
+            String formula = spec.name() + "(" + java.util.stream.IntStream.range(0, arguments)
+                    .mapToObj(i -> i == 0 ? "1/0" : i == 1 ? "NOSUCH()" : valid(spec.kind(i), spec, i))
+                    .collect(java.util.stream.Collectors.joining(";")) + ")";
+            String expected = switch (spec.name()) {
+                case "COUNT" -> "0";
+                case "COUNTA" -> "2";
+                default -> "#DIV/0!";
+            };
+            cases.add(Arguments.of(formula, expected));
+        }
+        return cases.stream();
+    }
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @MethodSource("twoErrorArguments")
+    void whenTwoArgumentsAreErrorsTheLeftOneWins(String formula, String expected) {
+        assertThat(eval(formula, data())).as(formula).isEqualTo(expected);
+    }
+
+    /** Агрегат над діапазоном з TRUE, FALSE і 0.6 дорівнює агрегату від самого 0.6: логічні клітинки пропускаються. */
+    @ParameterizedTest
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"SUM", "AVERAGE", "MIN", "MAX", "PRODUCT", "MEDIAN", "COUNT"})
+    void aggregatesSkipLogicalCellsReadThroughAReference(String function) {
+        assertThat(eval(function + "([.H1:.H3])", data())).as(function).isEqualTo(eval(function + "(0.6)", data()));
     }
 
     static Stream<Arguments> errorArguments() {
@@ -140,7 +177,9 @@ class NegativeScenarioMatrixTest {
             int positions = spec.variadic() ? 2 : spec.max();
             for (int position = 0; position < positions; position++) {
                 int arguments = Math.max(spec.min(), position + 1);
-                cases.add(Arguments.of(call(spec, arguments, position, "1/0"), expectedForErrorArgument(spec, position)));
+                cases.add(Arguments.of(call(spec, arguments, position, "1/0"), expectedForErrorArgument(spec, position, "#DIV/0!")));
+                // ту саму перевірку з помилкою, яку жодна функція не породжує сама: #DIV/0! могла б виникнути в самій функції
+                cases.add(Arguments.of(call(spec, arguments, position, "NOSUCH()"), expectedForErrorArgument(spec, position, "#NAME?")));
             }
         }
         return cases.stream();
@@ -156,7 +195,9 @@ class NegativeScenarioMatrixTest {
         return SPECS.stream().filter(s -> s.kinds().length > 0 && s.kind(0) == Kind.AGGREGATED).flatMap(s -> Stream.of(
                 Arguments.of(s.name() + "(1/0)", s.name().equals("COUNT") ? "0" : "#DIV/0!"),
                 Arguments.of(s.name() + "(1;1/0)", s.name().equals("COUNT") ? "1" : "#DIV/0!"),
-                Arguments.of(s.name() + "(1/0;1)", s.name().equals("COUNT") ? "1" : "#DIV/0!")));
+                Arguments.of(s.name() + "(1/0;1)", s.name().equals("COUNT") ? "1" : "#DIV/0!"),
+                Arguments.of(s.name() + "(NOSUCH())", s.name().equals("COUNT") ? "0" : "#NAME?"),
+                Arguments.of(s.name() + "(1;NOSUCH())", s.name().equals("COUNT") ? "1" : "#NAME?")));
     }
 
     @ParameterizedTest(name = "{0} = {1}")

@@ -2,8 +2,6 @@ package formulaengine.workbook;
 
 import formulaengine.eval.CellReader;
 import formulaengine.eval.FormulaEvaluator;
-import formulaengine.graph.Dependency;
-import formulaengine.graph.DependencyExtractor;
 import formulaengine.parser.Ast;
 import formulaengine.parser.OpenFormulaParser;
 import formulaengine.parser.ParseResult;
@@ -28,22 +26,22 @@ import java.util.Set;
 
 /**
  * Оракул: наївний повний перерахунок з нуля. Не має графа залежностей, кешу між мутаціями й топологічного сортування:
- * залежності читаються з дерева, цикл — це клітинка, що досяжна сама з себе (замикання), решта обчислюється
+ * залежності читаються з дерева за власним правилом (не з коду, що перевіряється), цикл — це клітинка, що досяжна сама з себе (замикання), решта обчислюється
  * рекурсивно з запам'ятовуванням у межах одного проходу.
  */
-final class NaiveBook {
+public final class NaiveBook {
 
     private static final OpenFormulaParser PARSER = new OpenFormulaParser();
 
     private final Set<String> sheets = new HashSet<>();
     private final Map<CellRef, String> inputs = new LinkedHashMap<>();
 
-    void addSheet(String name) {
+    public void addSheet(String name) {
         sheets.add(name);
     }
 
     /** @return {@code false}, якщо формула не розбирається: книга не змінюється, як і в справжній реалізації */
-    boolean set(String sheet, String a1, String input) {
+    public boolean set(String sheet, String a1, String input) {
         if (input.startsWith("=") && !(PARSER.parse(input) instanceof ParseResult.Success)) {
             return false;
         }
@@ -57,7 +55,7 @@ final class NaiveBook {
     }
 
     /** Значення всіх непорожніх клітинок. */
-    Map<CellRef, Value> compute() {
+    public Map<CellRef, Value> compute() {
         Map<CellRef, Ast> formulas = new LinkedHashMap<>();
         for (Map.Entry<CellRef, String> entry : inputs.entrySet()) {
             if (entry.getValue().startsWith("=")) {
@@ -114,15 +112,65 @@ final class NaiveBook {
     }
 
     /**
-     * Існуючі клітинки, які формула може прочитати. Області беруться з {@link DependencyExtractor}: що формула справді
-     * читає лише в цих областях, перевіряє окрема властивість (кожне читання лежить у залежностях), а не копія правил тут.
+     * Існуючі клітинки, які формула може прочитати. Правило записане тут окремо від {@code DependencyExtractor}: оракул,
+     * що викликає код, який перевіряє, погоджується з ним навіть тоді, коли помиляються обоє. Читається кожне посилання
+     * у дереві, обидві гілки IF і область сум SUMIF/AVERAGEIF з формою діапазону умови від лівого верхнього кута третього
+     * аргумента; коли він — пряме посилання, береться лише ця область, а не написаний діапазон.
      */
     private Set<CellRef> readCells(Ast ast, String sheet) {
         Set<CellRef> cells = new HashSet<>();
-        for (Dependency dependency : DependencyExtractor.extract(ast, sheet)) {
-            addRange(dependency.sheet(), dependency.range(), cells);
+        for (Area area : areasRead(ast, sheet)) {
+            addRange(area.sheet(), area.range(), cells);
         }
         return cells;
+    }
+
+    private record Area(String sheet, RangeAddress range) { }
+
+    private static List<Area> areasRead(Ast root, String sheet) {
+        List<Area> out = new ArrayList<>();
+        java.util.ArrayDeque<Ast> todo = new java.util.ArrayDeque<>();
+        todo.push(root);
+        while (!todo.isEmpty()) {
+            switch (todo.pop()) {
+                case Ast.Reference ref -> out.add(new Area(ref.sheet() == null ? sheet : ref.sheet(), ref.toRange()));
+                case Ast.Unary unary -> todo.push(unary.operand());
+                case Ast.Percent percent -> todo.push(percent.operand());
+                case Ast.Binary binary -> {
+                    todo.push(binary.left());
+                    todo.push(binary.right());
+                }
+                case Ast.Call call -> {
+                    boolean sumShaped = (call.name().equals("SUMIF") || call.name().equals("AVERAGEIF")) && call.args().size() == 3;
+                    if (!sumShaped) {
+                        call.args().forEach(todo::push);
+                        continue;
+                    }
+                    Ast criteria = call.args().get(0);
+                    Ast sums = call.args().get(2);
+                    todo.push(criteria);
+                    todo.push(call.args().get(1));
+                    if (!(sums instanceof Ast.Reference)) {
+                        todo.push(sums);
+                    }
+                    for (Area shape : areasRead(criteria, sheet)) {
+                        for (Area origin : areasRead(sums, sheet)) {
+                            out.add(reshaped(origin, shape));
+                        }
+                    }
+                }
+                default -> { }
+            }
+        }
+        return out;
+    }
+
+    /** Прямокутник форми {@code shape} від лівого верхнього кута {@code origin}, обрізаний межами сітки. */
+    private static Area reshaped(Area origin, Area shape) {
+        CellAddress corner = origin.range().topLeft();
+        long right = Math.min((long) corner.column() + shape.range().width() - 1, CellAddress.MAX_COLUMN);
+        long bottom = Math.min((long) corner.row() + shape.range().height() - 1, CellAddress.MAX_ROW);
+        return new Area(origin.sheet(), new RangeAddress(corner, new CellAddress((int) right, (int) bottom)));
     }
 
     private void addRange(String sheet, RangeAddress range, Set<CellRef> out) {
@@ -162,6 +210,9 @@ final class NaiveBook {
 
         @Override
         public List<Value> read(String sheet, RangeAddress range) {
+            if (range.cellCount() > MAX_RANGE_CELLS) {
+                throw new formulaengine.eval.RangeTooLargeException(range.cellCount());
+            }
             List<Value> values = new ArrayList<>();
             for (int row = range.topLeft().row(); row <= range.bottomRight().row(); row++) {
                 for (int column = range.topLeft().column(); column <= range.bottomRight().column(); column++) {

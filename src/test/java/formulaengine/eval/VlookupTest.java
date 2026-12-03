@@ -1,8 +1,10 @@
+// DEV-19: VLOOKUP
 package formulaengine.eval;
 
 import static formulaengine.eval.EvalTestSupport.eval;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -21,6 +23,7 @@ class VlookupTest {
     }
 
 
+    // DEV-19: VLOOKUP: текст проти числа, помилки й порожні клітинки в ключовому стовпці
     @ParameterizedTest(name = "{0} = {1}")
     @CsvSource(delimiter = '|', textBlock = """
             VLOOKUP(30;[.A1:.B5];2;FALSE())         | "thirty"
@@ -71,10 +74,26 @@ class VlookupTest {
         assertThat(eval(formula, book())).isEqualTo(expected);
     }
 
-    @org.junit.jupiter.api.Test
+    @Test
     void searchStopsAtTheEndOfTheUsedArea() {
         MapBook book = book();
         assertThat(eval("VLOOKUP(\"nothing\";[.D:.E];2;FALSE())", book)).isEqualTo("#N/A");
         assertThat(book.rangeReads).noneSatisfy(r -> assertThat(r.bottomRight().row()).isGreaterThan(5));
+    }
+
+    // DEV-58: Порожній ключ у точному пошуку
+    @Test
+    void exactLookupWithAnEmptyKeyCellFindsTheEmptyTextRow() {
+        // C1 порожня, A2 містить порожній текст; точний пошук читає порожній ключ як порожній текст (DEV-58); LibreOffice дає 20
+        MapBook book = MapBook.cells("A1", 5, "B1", 10, "A2", "", "B2", 20);
+        assertThat(eval("VLOOKUP([.C1];[.A1:.B2];2;FALSE())", book)).isEqualTo("20");
+    }
+
+    // DEV-56: VLOOKUP з номером стовпця поза таблицею
+    @Test
+    void aColumnIndexBeyondTheTableIsAReferenceErrorAndZeroIsAValueError() {
+        MapBook book = MapBook.cells("A1", 5, "B1", 10);
+        assertThat(eval("VLOOKUP(5;[.A1:.B1];3;FALSE())", book)).isEqualTo("#REF!");
+        assertThat(eval("VLOOKUP(5;[.A1:.B1];0;FALSE())", book)).isEqualTo("#VALUE!");
     }
 }

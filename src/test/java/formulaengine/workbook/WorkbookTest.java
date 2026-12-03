@@ -2,6 +2,7 @@ package formulaengine.workbook;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import formulaengine.eval.CellReader;
 import formulaengine.eval.Evaluator;
@@ -71,6 +72,7 @@ class WorkbookTest {
             =1/0      | #DIV/0!
             =NOSUCH() | #NAME?
             """)
+    // DEV-24: Введення користувача
     void inputIsClassifiedAsNumberTextOrFormula(String input, String expected) {
         s.setCell("A1", input);
         assertThat(formulaengine.eval.EvalTestSupportBridge.show(s.getValue("A1"))).isEqualTo(expected);
@@ -249,6 +251,7 @@ class WorkbookTest {
         assertThat(s.getValue("B1")).isEqualTo(num(6));
     }
 
+    // DEV-25: Відсутній аркуш
     @Test
     void referencingAMissingSheetGivesRefUntilTheSheetAppears() {
         s.setCell("A1", "=[$Later.B2]+1");
@@ -374,6 +377,7 @@ class WorkbookTest {
 
     // ---- цикли
 
+    // DEV-01: Цикли залежностей
     @Test
     void aSelfReferenceAndAMutualReferenceGiveCircularErrorsEverywhereInTheCycle() {
         s.setCell("A1", "=[.A1]");
@@ -436,6 +440,7 @@ class WorkbookTest {
 
     // ---- примусовий перерахунок
 
+    // DEV-21: Маркер ==
     @Test
     void forcedFormulasAreRecalculatedOnEveryMutation() {
         s.setCell("A1", "==1+1");
@@ -657,5 +662,97 @@ class WorkbookTest {
         assertThat(s.setCell("Z9", "").isAccepted()).isTrue();
         assertThat(s.cells()).isEmpty();
         assertThat(book.canUndo()).isFalse();
+    }
+
+    @Test
+    void aFormulaWhoseTextWouldOutgrowAnyStringIsAnErrorValueNotAnOutOfMemoryError() {
+        // 32767 символів «a» → кожен стає сотнею → кожен з них стає тисячею: 3,3 мільярда символів, більше, ніж вміщує рядок Java
+        String formula = "=LEN(SUBSTITUTE(SUBSTITUTE(REPT(\"a\";32767);\"a\";REPT(\"a\";100));\"a\";REPT(\"a\";1000)))";
+        // catchThrowable тримає OutOfMemoryError усередині тесту: JUnit зупиняє весь прогін, якщо він вилітає назовні
+        assertThat(catchThrowable(() -> s.setCell("A1", formula))).isNull();
+        assertThat(s.getValue("A1")).isEqualTo(ErrorValue.VALUE);
+    }
+
+    @Test
+    void sumIfWhoseCriteriaRangeIsAnExpressionReadsOnlyItsOwnSumArea() {
+        s.setCell("B1", "1");
+        s.setCell("A1", "5");
+        // the sum area is A1:A2 (the shape of B1:B2 placed at A1); A3, the formula itself, is outside it
+        s.setCell("A3", "=SUMIF(IF(TRUE();[.B1:.B2];[.B1:.B2]);1;[.A1])");
+        assertThat(s.getValue("A3")).isEqualTo(new NumberValue(5));
+    }
+
+    // DEV-14: діапазон усієї сітки не вичерпує пам'ять, а дає #VALUE! у виклику функції; ISERROR його перехоплює
+    @Test
+    void aRangeOverTheWholeGridIsAValueErrorInsteadOfRunningOutOfMemory() {
+        Workbook book = new Workbook();
+        Sheet data = book.addSheet("Data");
+        data.setCell("XFD1048576", "1");
+        Sheet s = book.addSheet("S");
+        s.setCell("A1", "=SUM([$Data.A1:.XFD1048576])");
+        s.setCell("A2", "=ISERROR(SUM([$Data.A1:.XFD1048576]))");
+        s.setCell("A3", "=COUNTA([$Data.A1:.XFD1048576])+1");
+        s.setCell("A4", "=SUM([$Data.A1:.C1000])+1");
+        assertThat(s.getValue("A1")).isEqualTo(new formulaengine.value.ErrorValue(formulaengine.value.ErrorCode.VALUE));
+        assertThat(s.getValue("A2")).isEqualTo(formulaengine.value.LogicalValue.TRUE);
+        assertThat(s.getValue("A3")).isEqualTo(new formulaengine.value.ErrorValue(formulaengine.value.ErrorCode.VALUE));
+        assertThat(s.getValue("A4")).isEqualTo(new formulaengine.value.NumberValue(1)); // обмеження не зачіпає звичайних діапазонів
+        FromScratch.assertMatches(book);
+    }
+
+    // DEV-14: межа читання діапазону — 2^22 клітинок: діапазон рівно такого розміру читається, більший дає #VALUE!
+    @Test
+    void aRangeOfExactlyTheReadLimitIsReadAndOneOfMoreCellsIsAValueError() {
+        Workbook exact = new Workbook();
+        Sheet data = exact.addSheet("Data");
+        data.setCell("D1048576", "1"); // використана область A1:D1048576 = 4 × 2^20 = 2^22 клітинок
+        Sheet s1 = exact.addSheet("S");
+        s1.setCell("A1", "=SUM([$Data.A1:.XFD1048576])");
+        assertThat(s1.getValue("A1")).isEqualTo(new formulaengine.value.NumberValue(1));
+
+        Workbook over = new Workbook();
+        Sheet wide = over.addSheet("Data");
+        wide.setCell("E1048576", "1"); // A1:E1048576 = 5 × 2^20 клітинок, понад межу
+        Sheet s2 = over.addSheet("S");
+        s2.setCell("A1", "=SUM([$Data.A1:.XFD1048576])");
+        assertThat(s2.getValue("A1")).isEqualTo(new formulaengine.value.ErrorValue(formulaengine.value.ErrorCode.VALUE));
+    }
+
+    // DEV-14: використана область рахується за непорожніми клітинками: перезапис клітинки не лічиться двічі
+    @Test
+    void overwritingAConstantOrAFormulaDoesNotKeepTheCellInTheUsedAreaAfterItIsCleared() {
+        Workbook book = new Workbook();
+        Sheet data = book.addSheet("Data");
+        data.setCell("A1", "1");
+        data.setCell("E1048576", "1");
+        data.setCell("E1048576", "2"); // стала замість сталої
+        data.setCell("E1048575", "=1");
+        data.setCell("E1048575", "=2"); // формула замість формули
+        Sheet s = book.addSheet("S");
+        s.setCell("A1", "=SUM([$Data.A1:.XFD1048576])");
+        assertThat(s.getValue("A1")).as("використана область A1:E1048576 завелика для читання")
+                .isEqualTo(new formulaengine.value.ErrorValue(formulaengine.value.ErrorCode.VALUE));
+        data.setCell("E1048576", "");
+        data.setCell("E1048575", "");
+        assertThat(s.getValue("A1")).as("після очищення область знову A1:A1").isEqualTo(new formulaengine.value.NumberValue(1));
+        FromScratch.assertMatches(book);
+    }
+
+    @Test
+    void formulasOverDifferentRangesAreRecalculatedInAFixedOrderThatDoesNotDependOnAddressHashes() {
+        Workbook book = new Workbook();
+        Sheet s = book.addSheet("S");
+        s.setCell("A1", "1");
+        java.util.List<String> entered = new java.util.ArrayList<>();
+        for (int k = 20; k >= 2; k--) { // діапазони різні, тож кожен має власний запис в індексі
+            String cell = "C" + k;
+            s.setCell(cell, "=SUM([.A1:.A" + k + "])");
+            entered.add(cell);
+        }
+        java.util.List<String> recalculated = new java.util.ArrayList<>();
+        book.setTrace((cell, circular) -> recalculated.add(cell.address().toString()));
+        s.setCell("A1", "2");
+        java.util.Collections.reverse(entered); // порядок плану — обернений до порядку введення: DFS Тар'яна віддає кінець першим
+        assertThat(recalculated).as("порядок перерахунку визначається порядком введення, а не хешами адрес").isEqualTo(entered);
     }
 }

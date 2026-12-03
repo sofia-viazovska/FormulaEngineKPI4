@@ -21,6 +21,8 @@ class NumberTextTest {
         assertThat(NumberText.format(zero)).isEqualTo("0");
     }
 
+    // DEV-07: Number → Text
+    // DEV-42: Число як текст
     @ParameterizedTest
     @CsvSource({"-1.5,-1.5", "10000000,10000000", "0.001,0.001", "1.0E-4,0.0001", "1.0E10,10000000000", "-2.5E-9,-2.5E-9", "-1.0E21,-1E21", "1.0E-300,1E-300", "-1.0E-7,-0.0000001", "1.7976931348623157E308,1.7976931348623157E308"})
     void formatsNegativeAndScientific(double value, String expected) {

@@ -52,4 +52,19 @@ final class Shapes {
         }
         return inputs;
     }
+
+    /**
+     * Наростаючі підсумки: {@code A(i) = i}, {@code B(i) = SUM(A$1:A(i))}. Кожна формула читає свій діапазон, тож у графі n
+     * різних діапазонів: правка останнього A зачіпає одну формулу, першого — всі.
+     */
+    static Map<String, String> runningTotals(int n) {
+        Map<String, String> inputs = new LinkedHashMap<>();
+        for (int row = 1; row <= n; row++) {
+            inputs.put(a1(1, row), Integer.toString(row));
+        }
+        for (int row = 1; row <= n; row++) {
+            inputs.put(a1(2, row), "=SUM([.$A$1:.A" + row + "])");
+        }
+        return inputs;
+    }
 }

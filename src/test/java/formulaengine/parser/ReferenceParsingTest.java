@@ -63,6 +63,7 @@ class ReferenceParsingTest {
         assertThat(ast("[#ref!]")).isEqualTo(new Ast.BrokenRef());
     }
 
+    // DEV-08: Кінець діапазону
     @Test
     void referencesAreOperands() {
         assertThat(ast("[.A1]+[.B1]")).isEqualTo(bin(Ast.BinaryOp.ADD, cellRef(null, 1, 1), cellRef(null, 2, 1)));

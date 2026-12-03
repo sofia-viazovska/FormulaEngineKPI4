@@ -2,8 +2,11 @@ package formulaengine.eval;
 
 import static formulaengine.eval.EvalTestSupport.eval;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 import formulaengine.value.ErrorValue;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
@@ -18,6 +21,7 @@ class ArrayAndCountingFunctionsTest {
                 "D5", ErrorValue.DIV0, "E1", 7, "E3", "");
     }
 
+    // DEV-53: SUMPRODUCT, RANK, COUNTA, REPT на межах
     @ParameterizedTest(name = "{0} = {1}")
     @CsvSource(delimiter = '|', textBlock = """
             SUMPRODUCT([.A1:.A4];[.B1:.B4])          | 100
@@ -156,5 +160,19 @@ class ArrayAndCountingFunctionsTest {
     void equalNumbersShareARankAndLeaveAGap(String formula, String expected) {
         MapBook ties = MapBook.cells("A1", 5, "A2", 5, "A3", 3, "A4", 2);
         assertThat(eval(formula, ties)).isEqualTo(expected);
+    }
+
+    // DEV-59: Довжина тексту
+    @Test
+    void reptLimitCountsCharactersNotUtf16Units() {
+        // 16384 символи поза BMP (по дві кодові одиниці UTF-16): це менше за межу 32767 символів з DEV-53; LibreOffice дає 16384
+        assertThat(eval("LEN(REPT(\"\uD83D\uDE00\";16384))")).isEqualTo("16384");
+    }
+
+    @Test
+    void reptWithACountFarBeyondTheLengthLimitIsAValueErrorNotAnOutOfMemoryError() {
+        // catchThrowable тримає OutOfMemoryError усередині тесту: JUnit зупиняє весь прогін, якщо він вилітає назовні
+        assertThat(catchThrowable(() -> eval("REPT(\"ab\";1E10)"))).isNull();
+        assertThat(eval("REPT(\"ab\";1E10)")).isEqualTo("#VALUE!");
     }
 }

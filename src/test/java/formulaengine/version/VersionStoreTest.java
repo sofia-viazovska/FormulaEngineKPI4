@@ -27,6 +27,7 @@ class VersionStoreTest {
         return map;
     }
 
+    // DEV-34: Що зберігає версія
     @Test
     void theFirstVersionIsAFullSnapshotAndLaterOnesAreDeltasUntilTheThresholdIsExceeded() {
         VersionStore store = new VersionStore(2);
@@ -91,6 +92,7 @@ class VersionStoreTest {
         store.save("same", state());
         assertThat(store.list()).hasSize(2);
         assertThatThrownBy(() -> store.save("", state())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> store.save("  \t", state())).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> store.save(null, state())).isInstanceOf(NullPointerException.class);
         assertThat(store.list()).hasSize(2);
     }

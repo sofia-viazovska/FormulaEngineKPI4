@@ -9,6 +9,7 @@ class ConversionsTest {
 
     private static final ErrorValue VALUE_ERROR = new ErrorValue(ErrorCode.VALUE);
 
+    // DEV-03: Текст → Number
     @Test
     void toNumber() {
         assertThat(Conversions.toNumber(new NumberValue(2.5))).isEqualTo(new NumberValue(2.5));
@@ -20,6 +21,7 @@ class ConversionsTest {
         assertThat(Conversions.toNumber(new TextValue(""))).isEqualTo(VALUE_ERROR);
     }
 
+    // DEV-04: Текст → Logical
     @Test
     void toLogical() {
         assertThat(Conversions.toLogical(LogicalValue.TRUE)).isEqualTo(LogicalValue.TRUE);
@@ -65,6 +67,7 @@ class ConversionsTest {
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> new ErrorValue(null)).isInstanceOf(NullPointerException.class);
     }
 
+    // DEV-36: Коди помилок
     @Test
     void errorLiteralsMatchTheSpecification() {
         assertThat(ErrorCode.DIV0.literal()).isEqualTo("#DIV/0!");

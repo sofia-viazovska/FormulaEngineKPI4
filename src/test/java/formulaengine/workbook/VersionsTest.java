@@ -29,6 +29,11 @@ class VersionsTest {
         versions = book.versions();
     }
 
+    @org.junit.jupiter.api.AfterEach
+    void valuesMatchRecalculationFromScratch() {
+        FromScratch.assertMatches(book);
+    }
+
     private static CellRef key(String a1) {
         return new CellRef("S", CellAddress.of(a1));
     }
@@ -82,6 +87,7 @@ class VersionsTest {
         assertThat(versions.diff(a, versions.current())).containsExactly(new Edit(key("A1"), "=1+1", "2"));
     }
 
+    // DEV-33: Відновлення версії
     @Test
     void restoreBringsBackTextsAndRecalculatesEverythingThatDependsOnThem() {
         s.setCell("A1", "10");

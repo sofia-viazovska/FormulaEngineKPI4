@@ -233,6 +233,7 @@ class OpenFormulaParserTest {
         assertThat(e.kind()).isEqualTo(ParseError.Kind.FORMULA_TOO_LONG);
     }
 
+    // DEV-06: Ліміти формули
     @Test
     void thirtyArgumentsAreAcceptedAndThirtyOneAreNot() {
         assertThat(ast(callWithArguments(30))).isInstanceOf(Ast.Call.class);
@@ -321,6 +322,7 @@ class OpenFormulaParserTest {
         assertThat(error("F(1 2)").message()).isEqualTo("expected ';' or ')', found number");
     }
 
+    // DEV-05: Імена функцій
     @Test
     void functionNamesMayStartWithAnyAsciiLetterOrUnderscore() {
         for (String name : new String[] {"A", "Z", "a", "z", "_", "M", "m", "A9", "z.z"}) {

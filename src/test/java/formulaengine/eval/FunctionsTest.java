@@ -1,3 +1,6 @@
+// DEV-09: Кількість аргументів
+// DEV-11: Порожній аргумент у числових функціях
+// DEV-40: Текстові аргументи агрегатів
 package formulaengine.eval;
 
 import static formulaengine.eval.EvalTestSupport.eval;
@@ -35,6 +38,9 @@ class FunctionsTest {
                 .put("Data", "A1", 100);
     }
 
+    // DEV-09: кількість аргументів (SUM(), MAX() дають #VALUE!)
+    // DEV-11: порожній аргумент SUM(1;;2) рахується як 0
+    // DEV-40: текстові аргументи агрегатів (SUM("4";1) = 5, SUM("x") = #VALUE!)
     @ParameterizedTest(name = "{0} = {1}")
     @CsvSource(delimiter = '|', textBlock = """
             SUM(1;2;3)                  | 6
@@ -118,6 +124,8 @@ class FunctionsTest {
             SUMIF([.A1:.A3];1;5)                      | #VALUE!
             SUMIF([.A1:.A3];">0";[.XFD1048575:.XFD1048576]) | #REF!
             """)
+    // DEV-17: Критерій SUMIF
+    // DEV-18: ROUND, ROUNDUP, ROUNDDOWN
     void sumIf(String formula, String expected) {
         assertThat(eval(formula, data())).isEqualTo(expected);
     }
@@ -141,7 +149,12 @@ class FunctionsTest {
             ROUND(1.5;0.9)        | 2
             ROUND(1.2345;2.9)     | 1.23
             ROUND(5;-1)           | 10
-            ROUND(1;-0.5)         | 0
+            ROUND(1;-0.5)         | 1
+            ROUND(1234.5;-1.5)    | 1230
+            ROUND(2.675;-0.5)     | 3
+            ROUNDUP(2.675;-0.5)   | 3
+            ROUNDDOWN(2675;-0.5)  | 2675
+            ROUNDDOWN(2.999;1.9)  | 2.9
             ROUND(1;500)          | 1
             ROUND(1;-500)         | 0
             ROUND(1;"x")          | #VALUE!
@@ -162,6 +175,8 @@ class FunctionsTest {
             MOD([.E1];0)          | #DIV/0!
             MOD(1;[.E1])          | #DIV/0!
             """)
+    // DEV-10: Невідома функція
+    // DEV-12: AND/OR над посиланнями
     void math(String formula, String expected) {
         assertThat(eval(formula, data())).isEqualTo(expected);
     }
@@ -230,6 +245,7 @@ class FunctionsTest {
             TRUE(1)               | #VALUE!
             FALSE(1)              | #VALUE!
             """)
+    // DEV-41: Логічне значення як текст і текст як логічне
     void logic(String formula, String expected) {
         assertThat(eval(formula, data())).isEqualTo(expected);
     }
@@ -265,6 +281,8 @@ class FunctionsTest {
         assertThat(eval(formula, data())).isEqualTo(expected);
     }
 
+    // DEV-20: DATE
+    // DEV-43: DATE з роком понад 9999
     @Test
     void textFunctionsCountCodePointsNotChars() {
         assertThat(eval("LEN(\"😀😀x\")")).isEqualTo("3");
@@ -334,11 +352,138 @@ class FunctionsTest {
     }
 
     @Test
+    void numericCriteriaReadAFalseCellAsZeroAndATrueCellAsOne() {
+        // DEV-37: логічна клітинка у числовому критерії — це 1/0
+        MapBook book = new MapBook().put("A1", false).put("A2", true).put("A3", 0).put("A4", 1)
+                .put("C1", 1).put("C2", 2).put("C3", 4).put("C4", 8);
+        assertThat(eval("COUNTIF([.A1:.A4];0)", book)).as("FALSE і 0").isEqualTo("2");
+        assertThat(eval("COUNTIF([.A1:.A4];1)", book)).as("TRUE і 1").isEqualTo("2");
+        assertThat(eval("SUMIF([.A1:.A4];\"<1\";[.C1:.C4])", book)).as("FALSE і 0: 1 + 4").isEqualTo("5");
+        assertThat(eval("SUMIF([.A1:.A4];\"<>0\";[.C1:.C4])", book)).as("TRUE і 1: 2 + 8").isEqualTo("10");
+    }
+
+    @Test
     void sumIfCriterionKindsAgainstNumbersAndZero() {
         MapBook book = new MapBook().put("A1", 0).put("A2", 5).put("A3", 1).put("A4", true)
                 .put("C1", 7).put("C2", 8).put("C3", 9).put("C4", 11);
         assertThat(eval("SUMIF([.A1:.A4];;[.C1:.C4])", book)).as("порожній критерій = 0").isEqualTo("7");
         assertThat(eval("SUMIF([.A1:.A4];FALSE();[.C1:.C4])", book)).as("FALSE = 0").isEqualTo("7");
-        assertThat(eval("SUMIF([.A1:.A4];TRUE();[.C1:.C4])", book)).as("TRUE = 1, логічна клітинка не рахується").isEqualTo("9");
+        assertThat(eval("SUMIF([.A1:.A4];TRUE();[.C1:.C4])", book)).as("TRUE = 1, логічна клітинка TRUE рахується як 1 (DEV-37)").isEqualTo("20");
+    }
+
+    // DEV-39: кілька помилок у аргументах
+    @Test
+    void anErrorInAnyArgumentOfTheConditionalAggregatesAndTheLogicalFunctionsIsPassedOnAndTheFirstOneInTheRangeWins() {
+        MapBook book = new MapBook().put("A1", 1).put("A2", 2).put("C1", formulaengine.value.ErrorValue.DIV0)
+                .put("C2", formulaengine.value.ErrorValue.NA);
+        assertThat(eval("SUMIF(1/0;1)", book)).as("діапазон-умова є помилкою").isEqualTo("#DIV/0!");
+        assertThat(eval("COUNTIF(1/0;1)", book)).isEqualTo("#DIV/0!");
+        assertThat(eval("AVERAGEIF(1/0;1)", book)).isEqualTo("#DIV/0!");
+        assertThat(eval("SUMIF([.A1:.A2];\">1\";1/0)", book)).as("область сум є помилкою").isEqualTo("#DIV/0!");
+        assertThat(eval("AVERAGEIF([.A1:.A2];\">1\";1/0)", book)).isEqualTo("#DIV/0!");
+        assertThat(eval("SUMIF(5;1)", book)).as("скаляр без помилки — не діапазон").isEqualTo("#VALUE!");
+        assertThat(eval("AND([.C1:.C2])", book)).as("перша помилка діапазону").isEqualTo("#DIV/0!");
+        assertThat(eval("OR([.C1:.C2])", book)).isEqualTo("#DIV/0!");
+    }
+
+    // DEV-61: INDEX з нулем замість рядка чи стовпця
+    @Test
+    void indexWithAZeroRowOrColumnIsAnErrorBecauseThereAreNoArrays() {
+        assertThat(eval("INDEX([.A1:.B3];2;0)")).isEqualTo("#VALUE!");
+        assertThat(eval("INDEX([.A1:.B3];0;2)")).isEqualTo("#VALUE!");
+        assertThat(eval("INDEX([.A1:.B3];0;0)")).isEqualTo("#VALUE!");
+    }
+
+    // DEV-62: DATE з роком 0..99 береться буквально
+    @Test
+    void dateTakesTwoDigitYearsLiterally() {
+        assertThat(eval("DATE(0;1;1)")).isEqualTo("#NUM!");
+        assertThat(eval("DATE(99;1;1)")).isEqualTo("-657799");
+        assertThat(eval("DATE(100;1;1)")).isEqualTo("-657434");
+    }
+
+    // DEV-63: ROUNDUP, результат якого не вміщується в double
+    @Test
+    void roundUpToAPowerOfTenBeyondTheDoubleRangeIsAnError() {
+        assertThat(eval("ROUNDUP(5;-308)")).isEqualTo("1E308");
+        assertThat(eval("ROUNDUP(5;-309)")).isEqualTo("#NUM!");
+        assertThat(eval("ROUNDUP(0;-309)")).as("нуль лишається нулем").isEqualTo("0");
+    }
+
+    // DEV-64: порівняння тексту за кодами UTF-16 без урахування регістру
+    @Test
+    void textComparisonOutsideAsciiFollowsCodeUnitsNotCollation() {
+        assertThat(eval("\"é\"<\"f\"")).isEqualTo("FALSE");
+        assertThat(eval("\"é\">\"f\"")).isEqualTo("TRUE");
+        assertThat(eval("\"a\"<\"B\"")).as("у ASCII регістр не важить").isEqualTo("TRUE");
+    }
+
+    // DEV-65: INT над десятковим записом з 15 значущих цифр
+    @Test
+    void intFloorsTheFifteenDigitDecimalNotTheRawDouble() {
+        assertThat(eval("INT(4.35*100)")).as("4.35*100 у double — 434.99999999999994").isEqualTo("435");
+        assertThat(eval("INT(0.29*100)")).isEqualTo("29");
+        assertThat(eval("INT(8.2-0.2)")).isEqualTo("8");
+        assertThat(eval("INT(2.9999999999999996)")).isEqualTo("3");
+        assertThat(eval("INT(-2.9999999999999996)")).isEqualTo("-3");
+        assertThat(eval("INT(0.99999999999999989)")).isEqualTo("1");
+        assertThat(eval("INT(-0.5)")).as("справжня дробова частина лишається").isEqualTo("-1");
+        assertThat(eval("INT(2.9)")).isEqualTo("2");
+        assertThat(eval("INT(3000000000000.7)")).as("понад 2^41 підлога точна").isEqualTo("3000000000000");
+        assertThat(eval("INT(1E15+0.9999)")).as("понад 2^41 п'ятнадцяти цифр не лишають дробу, підлога точна").isEqualTo("1000000000000001");
+        assertThat(eval("INT(4.35*100)")).as("узгоджено з ROUNDDOWN").isEqualTo(eval("ROUNDDOWN(4.35*100;0)"));
+    }
+
+    // DEV-66: додавання, віднімання й множення без «очищення»
+    @Test
+    void arithmeticKeepsTheResidueOfNearlyEqualOperands() {
+        assertThat(eval("0.3-0.1-0.2")).isEqualTo("-2.7755575615628914E-17");
+        assertThat(eval("0.1+0.2-0.3")).isEqualTo("5.551115123125783E-17");
+        assertThat(eval("0.3-0.1-0.2=0")).as("порівняння теж точне (DEV-47)").isEqualTo("FALSE");
+        assertThat(eval("0.5-0.25-0.25")).as("що точно в двійковому, то нуль").isEqualTo("0");
+    }
+
+    // DEV-67: DATE до початку григоріанського календаря
+    @Test
+    void dateBeforeTheGregorianReformIsAValueNotAnError() {
+        assertThat(eval("DATE(1582;10;15)")).isEqualTo("-115858");
+        assertThat(eval("DATE(1582;10;14)")).isEqualTo("-115859");
+        assertThat(eval("DATE(1581;12;31)")).isEqualTo("-116146");
+        assertThat(eval("DATE(1500;1;1)")).isEqualTo("-146095");
+        assertThat(eval("DATE(1000;1;1)")).isEqualTo("-328716");
+    }
+
+    // DEV-68: субнормальні числа
+    @Test
+    void subnormalNumbersAreOrdinaryValues() {
+        assertThat(eval("2^-1074")).isEqualTo("4.9E-324");
+        assertThat(eval("1E-320")).isEqualTo("1E-320");
+        assertThat(eval("2^-1075")).as("далі за найменше число — нуль").isEqualTo("0");
+        assertThat(eval("1E-300*1E-300")).isEqualTo("0");
+    }
+
+    // DEV-69: критерій з оператором без операнда і з текстом TRUE
+    @Test
+    void aCriterionWithABareOperatorOrTheTextTrueMatchesNothing() {
+        assertThat(eval("COUNTIF([.B1:.B5];\">\")", data())).isEqualTo("0");
+        assertThat(eval("COUNTIF([.B1:.B5];\">=\")", data())).isEqualTo("0");
+        assertThat(eval("COUNTIF([.B1:.B5];\"<\")", data())).isEqualTo("0");
+        assertThat(eval("SUMIF([.B1:.B5];\">\";[.C1:.C5])", data())).isEqualTo("0");
+        assertThat(eval("COUNTIF([.A1:.A3];\"TRUE\")", data())).as("текст TRUE не є числом 1").isEqualTo("0");
+        assertThat(eval("COUNTIF([.A1:.A3];1)", data())).isEqualTo("1");
+    }
+
+    // DEV-70: кількість знаків за межами 16-бітного діапазону
+    @Test
+    void roundingWithAnAbsurdNumberOfDigitsIsClampedNotRefused() {
+        assertThat(eval("ROUND(2.5;1E10)")).isEqualTo("2.5");
+        assertThat(eval("ROUND(2.5;1E300)")).isEqualTo("2.5");
+        assertThat(eval("ROUND(2.5;-1E10)")).isEqualTo("0");
+        assertThat(eval("ROUND(2.5;-1E300)")).isEqualTo("0");
+        assertThat(eval("ROUNDUP(2.5;1E10)")).isEqualTo("2.5");
+        assertThat(eval("ROUNDDOWN(2.5;1E300)")).isEqualTo("2.5");
+        assertThat(eval("ROUNDDOWN(2.5;-1E300)")).isEqualTo("0");
+        assertThat(eval("ROUND(1234.5678;-1E300)")).isEqualTo("0");
+        assertThat(eval("ROUNDUP(2.5;-1E10)")).as("10^400 не вміщується в число (DEV-63)").isEqualTo("#NUM!");
     }
 }
