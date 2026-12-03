@@ -57,6 +57,25 @@ class FunctionProperties {
         assertThat(number(eval("ROUND(" + sum + ";" + digits + ")", book))).isEqualTo(exact.doubleValue());
     }
 
+    // P-19b: за кількості знаків 10…20 ROUND, ROUNDUP і ROUNDDOWN дають те саме, що еталон на BigDecimal: число округлюється до
+    // 15 значущих цифр, а потім, якщо знаків усе ще більше за запитані, до запитаної кількості (DEV-18)
+    @Property
+    void roundingWithManyDigitsMatchesABigDecimalReference(
+            @ForAll @IntRange(min = -100_000, max = 100_000) int a, @ForAll @IntRange(min = 1, max = 1000) int b,
+            @ForAll @IntRange(min = 10, max = 20) int digits) {
+        double x = (double) a / b;
+        MapBook book = new MapBook();
+        for (Object[] mode : new Object[][] {{"ROUND", RoundingMode.HALF_UP}, {"ROUNDUP", RoundingMode.UP},
+                {"ROUNDDOWN", RoundingMode.DOWN}}) {
+            BigDecimal reference = new BigDecimal(x).round(new java.math.MathContext(15, RoundingMode.HALF_UP));
+            if (reference.scale() > digits) {
+                reference = reference.setScale(digits, (RoundingMode) mode[1]);
+            }
+            String formula = mode[0] + "(" + a + "/" + b + ";" + digits + ")";
+            assertThat(number(eval(formula, book))).as(formula).isEqualTo(reference.doubleValue());
+        }
+    }
+
     // P-20: MOD на десяткових числах дорівнює точному залишку з підлогою й лежить у [0; b) для додатного дільника
     // DEV-38: MOD рахується на десятковому записі операндів
     @Property

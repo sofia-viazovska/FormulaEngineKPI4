@@ -339,13 +339,41 @@ class UndoRedoTest {
         assertThatThrownBy(() -> book.setListenerFailureHandler(null)).isInstanceOf(NullPointerException.class);
     }
 
+    /** Без обробника збій слухача не губиться мовчки: книга пише його в журнал з рівнем WARNING. */
     @Test
-    void aFailingListenerWithoutAHandlerIsIgnored() {
-        book.subscribe(changes -> {
-            throw new IllegalStateException("bad listener");
-        });
-        assertThat(s.setCell("A1", "1").isAccepted()).isTrue();
-        assertThat(s.getValue("A1")).isEqualTo(num(1));
+    void aFailingListenerWithoutAHandlerIsLoggedAsAWarning() {
+        java.util.logging.Logger logger = java.util.logging.Logger.getLogger(Workbook.class.getName());
+        List<java.util.logging.LogRecord> records = new ArrayList<>();
+        java.util.logging.Handler capture = new java.util.logging.Handler() {
+            @Override
+            public void publish(java.util.logging.LogRecord record) {
+                records.add(record);
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        logger.addHandler(capture);
+        boolean wasUsingParents = logger.getUseParentHandlers();
+        logger.setUseParentHandlers(false);
+        try {
+            book.subscribe(changes -> {
+                throw new IllegalStateException("bad listener");
+            });
+            assertThat(s.setCell("A1", "1").isAccepted()).isTrue();
+            assertThat(s.getValue("A1")).isEqualTo(num(1));
+        } finally {
+            logger.removeHandler(capture);
+            logger.setUseParentHandlers(wasUsingParents);
+        }
+        assertThat(records).hasSize(1);
+        assertThat(records.get(0).getLevel()).isEqualTo(java.util.logging.Level.WARNING);
+        assertThat(records.get(0).getThrown()).isInstanceOf(IllegalStateException.class).hasMessage("bad listener");
     }
 
     @Test

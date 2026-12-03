@@ -487,6 +487,29 @@ class FunctionsTest {
         assertThat(eval("ROUNDUP(2.5;-1E10)")).as("10^400 не вміщується в число (DEV-63)").isEqualTo("#NUM!");
     }
 
+    // DEV-18: за кількості знаків від 14 запис числа — 15 значущих цифр, а не двійковий шум (раніше повертався сирий double)
+    @ParameterizedTest(name = "{0} = {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+            ROUND(0.1+0.2;15)=0.3             | TRUE
+            ROUND(0.1+0.2;14)=0.3             | TRUE
+            ROUND(0.1+0.2;16)=0.3             | TRUE
+            ROUND(0.1+0.2;20)=0.3             | TRUE
+            ROUNDDOWN(0.1+0.2;15)=0.3         | TRUE
+            ROUNDUP(0.1+0.2;15)=0.3           | TRUE
+            ROUND(4.35*100;15)=435            | TRUE
+            ROUND(4.35*100;16)=435            | TRUE
+            ROUND(1/3;15)=0.333333333333333   | TRUE
+            ROUND(1/3;16)=0.333333333333333   | TRUE
+            ROUND(2/3;15)=0.666666666666667   | TRUE
+            ROUNDDOWN(2/3;15)=0.666666666666667 | TRUE
+            ROUND(123456789012345.6;2)=123456789012346 | TRUE
+            ROUND(1234567890123456;2)=1234567890123456 | TRUE
+            ROUND(1234567.891;12)=1234567.891 | TRUE
+            """)
+    void roundingToFifteenOrMoreDigitsKeepsTheFifteenDigitRecord(String formula, String expected) {
+        assertThat(eval(formula)).isEqualTo(expected);
+    }
+
     // критерій, що читається як від'ємний нуль, збігається з нулем (у клітинках від'ємного нуля немає)
     @Test
     void aCriterionThatReadsAsNegativeZeroMatchesZero() {

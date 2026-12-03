@@ -670,6 +670,37 @@ class StructuralTest {
         assertThat(in(s, "C2")).isEqualTo("=\"" + text + "\"&[.A9]");
     }
 
+    /** Ліміт 1024 стосується формул (DEV-06): простий текст довільної довжини структурна правка лише переносить. */
+    @Test
+    void aLongPlainTextCellDoesNotStopAStructuralEdit() {
+        String text = "x".repeat(5000);
+        s.setCell("B6", text);
+        s.insertRows(1, 1);
+        assertThat(in(s, "B7")).isEqualTo(text);
+        s.deleteRows(1, 1);
+        assertThat(in(s, "B6")).isEqualTo(text);
+        s.insertColumns(1, 1);
+        assertThat(in(s, "C6")).isEqualTo(text);
+    }
+
+    @Test
+    void fillingALongPlainTextCellCopiesItWithoutRefusal() {
+        String text = "y".repeat(5000);
+        s.setCell("B5", text);
+        s.fill(RangeAddress.of("B5"), RangeAddress.of("B5:B7"));
+        assertThat(in(s, "B6")).isEqualTo(text);
+        assertThat(in(s, "B7")).isEqualTo(text);
+    }
+
+    /** Текст, що лише схожий на довгу формулу, але не починається з «=», — це текст, а формула без «=» не існує. */
+    @Test
+    void onlyATextThatStartsWithEqualsCountsAsAFormulaForTheLengthLimit() {
+        String text = " =" + "z".repeat(2000);
+        s.setCell("B6", text);
+        s.insertRows(1, 1);
+        assertThat(in(s, "B7")).isEqualTo(text);
+    }
+
     @Test
     void insertingRowsAcceptsAFormulaWhoseRewriteReachesTheLengthLimitExactly() {
         String text = "x".repeat(1014);

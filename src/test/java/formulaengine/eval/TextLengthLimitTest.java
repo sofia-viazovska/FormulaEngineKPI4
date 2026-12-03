@@ -1,0 +1,107 @@
+package formulaengine.eval;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import formulaengine.ref.CellAddress;
+import formulaengine.value.ErrorValue;
+import formulaengine.value.NumberValue;
+import formulaengine.value.TextValue;
+import formulaengine.value.Value;
+import formulaengine.workbook.Sheet;
+import formulaengine.workbook.Workbook;
+import java.util.List;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+
+/**
+ * DEV-59: будь-яка функція чи оператор, що будує новий текст довший за 32767 символів, дає #VALUE!, і всі однаково, навіть
+ * коли результат збігається з вхідним текстом. Перевіряється кожна функція й оператор, що повертають текст, на межі
+ * (n−1, n, n+1) і далеко за нею, для тексту з однієї кодової одиниці UTF-16 на символ і для символів поза BMP, які
+ * займають дві одиниці, але одну кодову точку.
+ */
+class TextLengthLimitTest {
+
+    private static final int LIMIT = TextValue.MAX_LENGTH;
+
+    /** Функція або оператор над клітинкою A1; результат — текст тієї самої довжини, що й вхід (або порожній). */
+    private static final List<String> TEXT_FORMULAS = List.of(
+            "TRIM([.A1])",
+            "LEFT([.A1];99999)",
+            "RIGHT([.A1];99999)",
+            "MID([.A1];1;99999)",
+            "UPPER([.A1])",
+            "LOWER([.A1])",
+            "SUBSTITUTE([.A1];\"_\";\"_\")",
+            "[.A1]&\"\"",
+            "\"\"&[.A1]",
+            "REPT([.A1];1)");
+
+    static Stream<org.junit.jupiter.params.provider.Arguments> cases() {
+        Stream.Builder<org.junit.jupiter.params.provider.Arguments> all = Stream.builder();
+        for (String formula : TEXT_FORMULAS) {
+            for (int length : new int[] {LIMIT - 1, LIMIT, LIMIT + 1, 40_000}) {
+                all.add(org.junit.jupiter.params.provider.Arguments.of(formula, "_", length));
+            }
+            // 20000 символів поза BMP: 40000 одиниць UTF-16, але 20000 кодових точок, тож вміщується
+            all.add(org.junit.jupiter.params.provider.Arguments.of(formula, "\uD83D\uDE00", 20_000));
+            all.add(org.junit.jupiter.params.provider.Arguments.of(formula, "\uD83D\uDE00", LIMIT));
+            all.add(org.junit.jupiter.params.provider.Arguments.of(formula, "\uD83D\uDE00", LIMIT + 1));
+        }
+        return all.build();
+    }
+
+    @ParameterizedTest(name = "{0} над {2} × U+{1}")
+    @MethodSource("cases")
+    void aResultThatFitsIsKeptAndALongerOneIsAValueError(String formula, String unit, int codePoints) {
+        Workbook wb = new Workbook();
+        Sheet s = wb.addSheet("S");
+        String input = unit.repeat(codePoints);
+        s.setCell("A1", input);
+        s.setCell("B1", "=" + formula);
+        Value result = s.getValue(CellAddress.of("B1"));
+        if (codePoints <= LIMIT) {
+            // у клітинці довгий текст лишається довільної довжини (DEV-59), результат вміщується в ліміт
+            assertThat(result).isEqualTo(new TextValue(input));
+        } else {
+            assertThat(result).isEqualTo(ErrorValue.VALUE);
+        }
+    }
+
+    /** Власне обрізання (а не повернення всього тексту): результат довжини n вміщується тоді й лише тоді, коли n ≤ 32767. */
+    @ParameterizedTest(name = "{0} з {1} символів")
+    @MethodSource("cuts")
+    void aCutOfAVeryLongTextIsLimitedByTheLengthOfTheCutNotOfTheSource(String function, int cut) {
+        Workbook wb = new Workbook();
+        Sheet s = wb.addSheet("S");
+        s.setCell("A1", "_".repeat(50_000));
+        String call = switch (function) {
+            case "LEFT" -> "LEFT([.A1];" + cut + ")";
+            case "RIGHT" -> "RIGHT([.A1];" + cut + ")";
+            default -> "MID([.A1];2;" + cut + ")";
+        };
+        s.setCell("B1", "=" + call);
+        Value expected = cut <= LIMIT ? new TextValue("_".repeat(cut)) : ErrorValue.VALUE;
+        assertThat(s.getValue(CellAddress.of("B1"))).isEqualTo(expected);
+    }
+
+    static Stream<org.junit.jupiter.params.provider.Arguments> cuts() {
+        Stream.Builder<org.junit.jupiter.params.provider.Arguments> all = Stream.builder();
+        for (String function : new String[] {"LEFT", "RIGHT", "MID"}) {
+            for (int cut : new int[] {LIMIT - 1, LIMIT, LIMIT + 1, 40_000}) {
+                all.add(org.junit.jupiter.params.provider.Arguments.of(function, cut));
+            }
+        }
+        return all.build();
+    }
+
+    @Test
+    void lengthOfATypedTextOverTheLimitIsStillComputable() {
+        Workbook wb = new Workbook();
+        Sheet s = wb.addSheet("S");
+        s.setCell("A1", "q".repeat(40_000));
+        s.setCell("B1", "=LEN([.A1])");
+        assertThat(s.getValue(CellAddress.of("B1"))).isEqualTo(new NumberValue(40_000));
+    }
+}

@@ -21,6 +21,7 @@ import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 
 /** U/G-тести збереження й завантаження книги (формат JSON) і FI-04: зіпсований файл. */
@@ -319,5 +320,64 @@ class PersistenceTest {
         Workbook loaded = Workbook.load(new ByteArrayInputStream(bytes));
         assertThat(loaded.sheet("S").cells()).hasSize(600);
         assertThat(loaded.sheet("S").getValue("A600")).isEqualTo(new formulaengine.value.TextValue("text number 600"));
+    }
+
+    /**
+     * Файл будь-якого розміру завантажується повністю: навколо степенів двійки (межі буфера 8 КіБ і 64 КіБ) і з потоку,
+     * що віддає дані малими шматками (read повертає менше, ніж запитано).
+     */
+    @ParameterizedTest(name = "{0} байтів, шматок {1}")
+    @CsvSource({"8191,0", "8192,0", "8193,0", "65535,0", "65536,0", "65537,0", "1048577,0", "70000,7", "9000,1"})
+    void aFileOfAnySizeLoadsCompletelyEvenFromAStreamThatGivesDataInSmallPieces(int size, int piece)
+            throws IOException {
+        Workbook book = new Workbook();
+        Sheet s = book.addSheet("S");
+        int rows = Math.max(1, size / 200);
+        for (int row = 1; row <= rows; row++) {
+            s.setCell("A" + row, "line " + row + " " + "x".repeat(100));
+        }
+        // остання клітинка добирає довжину файла точно (ASCII: один символ — один байт)
+        int missing = size - save(book).length;
+        String last = "line " + rows + " " + "x".repeat(100 + missing);
+        s.setCell("A" + rows, last);
+        byte[] bytes = save(book);
+        assertThat(bytes.length).isEqualTo(size);
+        java.io.InputStream in = piece == 0 ? new ByteArrayInputStream(bytes) : new java.io.FilterInputStream(new ByteArrayInputStream(bytes)) {
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                return super.read(b, off, Math.min(len, piece));
+            }
+        };
+        Workbook loaded = Workbook.load(in);
+        assertThat(loaded.sheet("S").cells()).hasSize(rows);
+        assertThat(loaded.sheet("S").getValue("A" + rows)).isEqualTo(new formulaengine.value.TextValue(last));
+    }
+
+    /** Відмова називає причину й місце: зміст (без позиції) повідомляє, що саме не так, а не лише який це вид помилки. */
+    @Test
+    void aRejectedFileSaysWhatIsWrongWithIt() {
+        assertThatThrownBy(() -> load(BASE.replace("\"formatVersion\":1", "\"formatVersion\":2")))
+                .isInstanceOfSatisfying(SnapshotFormatException.class, e -> {
+                    assertThat(e.kind()).isEqualTo(Kind.UNSUPPORTED_VERSION);
+                    assertThat(e.offset()).isEqualTo(-1);
+                    assertThat(e).hasMessage("unsupported formatVersion 2");
+                });
+        assertThatThrownBy(() -> load(BASE.replace("=[.A1]+1", "=1+")))
+                .isInstanceOfSatisfying(SnapshotFormatException.class, e -> {
+                    assertThat(e.offset()).isEqualTo(-1);
+                    assertThat(e).hasMessage("a stored formula does not parse: =1+ (expected a value, found end of formula)");
+                });
+        assertThatThrownBy(() -> load(BASE.replace("\"id\":1", "\"id\":2")))
+                .isInstanceOfSatisfying(SnapshotFormatException.class, e -> {
+                    assertThat(e.kind()).isEqualTo(Kind.INVALID_CONTENT);
+                    assertThat(e.offset()).isEqualTo(-1);
+                    assertThat(e.getMessage()).startsWith("version ids must be 1, 2, 3...");
+                });
+        assertThatThrownBy(() -> Workbook.load(new ByteArrayInputStream(new byte[] {'{', (byte) 0xC3, 0x28, '}'})))
+                .isInstanceOfSatisfying(SnapshotFormatException.class, e -> {
+                    assertThat(e.kind()).isEqualTo(Kind.MALFORMED_JSON);
+                    assertThat(e.offset()).isEqualTo(-1);
+                    assertThat(e).hasMessage("the file is not valid UTF-8");
+                });
     }
 }
