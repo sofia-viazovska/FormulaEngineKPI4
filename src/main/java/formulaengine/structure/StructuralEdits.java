@@ -24,6 +24,9 @@ public final class StructuralEdits {
 
     private static final OpenFormulaParser PARSER = new OpenFormulaParser();
 
+    /** Найбільша ціль автозаповнення в клітинках: більша потребувала б пам'яті, що її не оцінити наперед. */
+    public static final long MAX_FILL_CELLS = 1L << 22;
+
     private StructuralEdits() {
     }
 
@@ -79,8 +82,13 @@ public final class StructuralEdits {
     /**
      * Автозаповнення: клітинки {@code target} беруть вміст клітинок {@code source}, що повторюються плиткою.
      * Формули зсуваються на відстань від клітинки-джерела; порожні джерела очищають ціль.
+     *
+     * @throws IllegalArgumentException ціль містить понад {@link #MAX_FILL_CELLS} клітинок
      */
     public static List<Edit> fill(String sheet, RangeAddress source, RangeAddress target, Map<CellRef, String> inputs) {
+        if (target.cellCount() > MAX_FILL_CELLS) {
+            throw new IllegalArgumentException("fill target of " + target.cellCount() + " cells is larger than " + MAX_FILL_CELLS);
+        }
         Map<CellRef, String> result = new LinkedHashMap<>(inputs);
         for (int row = target.topLeft().row(); row <= target.bottomRight().row(); row++) {
             for (int column = target.topLeft().column(); column <= target.bottomRight().column(); column++) {
@@ -89,7 +97,10 @@ public final class StructuralEdits {
                 String text = inputs.getOrDefault(new CellRef(sheet, new CellAddress(sourceColumn, sourceRow)), "");
                 Translate translate = new Translate(column - sourceColumn, row - sourceRow);
                 String moved = rewrite(text, ast -> ReferenceRewriter.map(ast, translate::reference));
-                result.put(new CellRef(sheet, new CellAddress(column, row)), moved);
+                CellRef cell = new CellRef(sheet, new CellAddress(column, row));
+                if (!moved.isEmpty() || inputs.containsKey(cell)) { // порожнє на порожньому нічого не змінює й не мусить займати пам'ять
+                    result.put(cell, moved);
+                }
             }
         }
         return diff(inputs, result);

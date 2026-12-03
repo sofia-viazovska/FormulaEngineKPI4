@@ -64,7 +64,9 @@ final class Criterion {
         return textual(operator, rest);
     }
 
-    private static Criterion numeric(String operator, double target) {
+    private static Criterion numeric(String operator, double rawTarget) {
+        // "-0" і "-1E-400" читаються як від'ємний нуль, а Double.compare вважає його меншим за 0.0: у клітинках від'ємного нуля немає
+        double target = rawTarget == 0 ? 0.0 : rawTarget;
         return new Criterion(cell -> {
             double number;
             if (cell instanceof NumberValue n) {

@@ -28,8 +28,8 @@ final class Shift {
     /** Нове значення індексу окремої клітинки; {@link #GONE}, якщо вона зникла. */
     int cell(int index) {
         if (insert) {
-            int moved = index >= at ? index + count : index;
-            return moved > axis.max() ? GONE : moved;
+            long moved = index >= at ? (long) index + count : index; // у long: count може бути близьким до Integer.MAX_VALUE
+            return moved > axis.max() ? GONE : (int) moved;
         }
         if (index < at) {
             return index;
@@ -62,9 +62,9 @@ final class Shift {
     }
 
     private int[] insertSpan(int low, int high) {
-        int newLow = low >= at ? low + count : low;
-        int newHigh = high >= at ? high + count : high;
-        return newLow > axis.max() ? null : new int[] {newLow, Math.min(newHigh, axis.max())};
+        long newLow = low >= at ? (long) low + count : low;
+        long newHigh = high >= at ? (long) high + count : high;
+        return newLow > axis.max() ? null : new int[] {(int) newLow, (int) Math.min(newHigh, axis.max())};
     }
 
     private int[] deleteSpan(int low, int high) {
