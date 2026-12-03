@@ -40,3 +40,6 @@ build/
 ### jqwik ###
 .jqwik-database
 _to_delete/
+
+### Formula Engine UI ###
+workbooks/
