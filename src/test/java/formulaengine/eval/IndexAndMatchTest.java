@@ -116,6 +116,18 @@ class IndexAndMatchTest {
         assertThat(eval("MATCH(0;[.A1:.A5])", ascending())).isEqualTo("#N/A");
     }
 
+    // DEV-49: будь-який тип > 0 діє як 1, будь-який < 0 — як −1 (LibreOffice поводиться так само)
+    @Test
+    void matchTypesBeyondTheThreeModesActAsTheirSign() {
+        for (String type : new String[] {"2", "0.5", "100", "1E300"}) {
+            assertThat(eval("MATCH(6;[.A1:.A5];" + type + ")", ascending())).as(type).isEqualTo("3");
+            assertThat(eval("MATCH(0;[.A1:.A5];" + type + ")", ascending())).as(type).isEqualTo("#N/A");
+        }
+        for (String type : new String[] {"-2", "-0.5", "-100"}) {
+            assertThat(eval("MATCH(6;[.A1:.A5];" + type + ")", ascending())).as(type).isEqualTo(eval("MATCH(6;[.A1:.A5];-1)", ascending()));
+        }
+    }
+
     @Test
     void matchWithTypeZeroNeedsAnExactValue() {
         assertThat(eval("MATCH(7;[.A1:.A5];0)", ascending())).isEqualTo("4");

@@ -342,4 +342,18 @@ class OpenFormulaParserTest {
     private static String nestedCalls(int depth) {
         return "F(".repeat(depth) + "1" + ")".repeat(depth);
     }
+
+    // DEV-06: ліміт рахується в символах (кодових точках), а не в одиницях UTF-16
+    @Test
+    void theLengthLimitCountsCodePointsNotUtf16Units() {
+        String atTheLimit = "=\"" + "😀".repeat(1021) + "\""; // 1024 символи, 2045 одиниць UTF-16
+        assertThat(atTheLimit.codePointCount(0, atTheLimit.length())).isEqualTo(FormulaLimits.MAX_FORMULA_LENGTH);
+        assertThat(PARSER.parse(atTheLimit)).isInstanceOf(ParseResult.Success.class);
+        assertThat(PARSER.parse("=\"" + "😀".repeat(600) + "\"")).isInstanceOf(ParseResult.Success.class);
+        String over = "=\"" + "😀".repeat(1022) + "\""; // 1025 символів
+        ParseError e = error(over);
+        assertThat(e.kind()).isEqualTo(ParseError.Kind.FORMULA_TOO_LONG);
+        assertThat(e.message()).isEqualTo("formula is longer than 1024 characters");
+        assertThat(e.position()).as("індекс у рядку, де починається перевищення").isEqualTo(over.offsetByCodePoints(0, 1024));
+    }
 }

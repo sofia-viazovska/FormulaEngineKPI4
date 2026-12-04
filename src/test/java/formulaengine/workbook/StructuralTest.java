@@ -757,4 +757,17 @@ class StructuralTest {
         assertThat(in(data, "A2")).as("діапазон, що починається до вставки, розширюється до краю сітки").isEqualTo("=SUM([$S.A3:.A1048576])");
         assertThat(data.getValue("A2")).isEqualTo(new NumberValue(3));
     }
+
+    // DEV-06: перепис, що доводить формулу рівно до 1024 символів (кодових точок), приймається, навіть якщо в одиницях UTF-16 вона довша
+    @Test
+    void theRewriteLimitCountsCodePointsNotUtf16Units() {
+        String text = "😀".repeat(1014);
+        s.setCell("C1", "=\"" + text + "\"&[.A9]"); // 1023 символи (2037 одиниць UTF-16); A9 -> A10 додає один: рівно 1024
+        s.insertRows(1, 1);
+        assertThat(in(s, "C2")).isEqualTo("=\"" + text + "\"&[.A10]");
+        String longer = "😀".repeat(1015);
+        s.setCell("D1", "=\"" + longer + "\"&[.A9]"); // 1024 символи; A9 -> A10 дає 1025
+        assertThatThrownBy(() -> s.insertRows(1, 1)).isInstanceOf(formulaengine.structure.FormulaTooLongException.class)
+                .hasMessageContaining("the edit would rewrite S!D2 to 1025 characters, over the limit of 1024");
+    }
 }

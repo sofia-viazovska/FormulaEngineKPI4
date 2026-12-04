@@ -104,4 +104,29 @@ class TextLengthLimitTest {
         s.setCell("B1", "=LEN([.A1])");
         assertThat(s.getValue(CellAddress.of("B1"))).isEqualTo(new NumberValue(40_000));
     }
+
+    // DEV-74: лічильник, що не вміщується в int, — #VALUE! (LibreOffice: Err:502); усе до 2^31−1 працює
+    @ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', textBlock = """
+            LEFT("hello";2147483647)                  | hello
+            LEFT("hello";2147483647.9)                | hello
+            LEFT("hello";2147483648)                  | #VALUE!
+            LEFT("hello";1E300)                       | #VALUE!
+            RIGHT("hello";2147483647)                 | hello
+            RIGHT("hello";2147483648)                 | #VALUE!
+            RIGHT("hello";1E300)                      | #VALUE!
+            MID("hello";2;2147483647)                 | ello
+            MID("hello";2;2147483648)                 | #VALUE!
+            MID("hello";2147483647;1)                 |
+            MID("hello";2147483648;1)                 | #VALUE!
+            MID("hello";1E300;1)                      | #VALUE!
+            SUBSTITUTE("aaa";"a";"b";2147483647)      | aaa
+            SUBSTITUTE("aaa";"a";"b";2147483648)      | #VALUE!
+            SUBSTITUTE("aaa";"a";"b";1E300)           | #VALUE!
+            SUBSTITUTE("aaa";"a";"b";3)               | aab
+            """)
+    void aHugeCountIsAnErrorUpToTheIntegerLimitOnly(String formula, String expected) {
+        String text = expected == null ? "" : expected;
+        assertThat(EvalTestSupport.eval(formula)).isEqualTo(text.startsWith("#") ? text : "\"" + text + "\"");
+    }
 }

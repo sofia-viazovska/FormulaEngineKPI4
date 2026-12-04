@@ -54,6 +54,14 @@ class ArrayAndCountingFunctionsTest {
             RANK(3;[.A1:.A4];1)         | 2
             RANK(4;[.A1:.A4];5)         | 3
             RANK(4;[.A1:.A4];0)         | 1
+            RANK(2;[.A1:.A4];-1)        | 1
+            RANK(3;[.A1:.A4];-1)        | 2
+            RANK(4;[.A1:.A4];-1)        | 3
+            RANK(4;[.A1:.A4];-0.5)      | 3
+            RANK(4;[.A1:.A4];0.5)       | 3
+            RANK(4;[.A1:.A4];2)         | 3
+            RANK(4;[.A1:.A4];-2)        | 3
+            RANK(4;[.A1:.A4];0.0)       | 1
             RANK(30;[.B1:.B4])          | 1
             RANK(5;[.B1:.B4])           | 4
             RANK(1;[.D5:.D6])           | #DIV/0!

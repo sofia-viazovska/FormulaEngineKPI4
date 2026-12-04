@@ -28,6 +28,9 @@ class FormulaPrinterTest {
             (1+2)%            | (1+2)%
             2^3%              | 2^3%
             (2^3)%            | (2^3)%
+            5%%               | 5%%
+            (5%)%             | 5%%
+            -5%%              | -5%%
             2*-3              | 2*-3
             1--1              | 1--1
             --1               | --1
@@ -54,6 +57,9 @@ class FormulaPrinterTest {
             ['It''s'.A1]      | ['It''s'.A1]
             ['Sheet1'.A1]     | [Sheet1.A1]
             ['a.b'.A1]        | ['a.b'.A1]
+            ['-a'.A1]         | ['-a'.A1]
+            ['+'.A1]          | ['+'.A1]
+            [_a1.A1]          | [_a1.A1]
             [#REF!]           | [#REF!]
             """)
     void printsCanonicalForm(String input, String expected) {
@@ -82,5 +88,6 @@ class FormulaPrinterTest {
         assertThat(PARSER.print(bin(BinaryOp.MUL, sum, num(3)))).isEqualTo("(1+2)*3");
         assertThat(PARSER.print(neg(pct(num(1))))).isEqualTo("-(1%)");
         assertThat(PARSER.print(pct(sum))).isEqualTo("(1+2)%");
+        assertThat(PARSER.print(pct(pct(num(5))))).isEqualTo("5%%");
     }
 }

@@ -380,4 +380,17 @@ class PersistenceTest {
                     assertThat(e).hasMessage("the file is not valid UTF-8");
                 });
     }
+
+    /** Межа ідентифікатора версії: найбільше ціле проходить перевірку діапазону й відхиляється наступною (послідовність); поза діапазоном — інше повідомлення. */
+    @Test
+    void aVersionIdAtTheIntegerLimitIsRefusedByTheSequenceCheckAndBeyondItByTheRangeCheck() {
+        String template = "{\"formatVersion\":1,\"sheets\":[{\"name\":\"S\",\"cells\":[]}],\"versions\":"
+                + "[{\"id\":%s,\"name\":\"v\",\"kind\":\"snapshot\",\"cells\":[]}]}";
+        assertThatThrownBy(() -> load(template.formatted("2147483647")))
+                .isInstanceOfSatisfying(SnapshotFormatException.class, e -> assertThat(e.getMessage()).startsWith("version ids must be 1, 2, 3..."));
+        for (String id : new String[] {"2147483648", "0", "-1"}) {
+            assertThatThrownBy(() -> load(template.formatted(id)))
+                    .isInstanceOfSatisfying(SnapshotFormatException.class, e -> assertThat(e).hasMessage("a version id must be a positive integer"));
+        }
+    }
 }

@@ -488,4 +488,26 @@ class MutationLifecycleTest {
         s.setCell("A1", "2");
         assertThat(seen).as("перший слухач бачить одну подію, другий — обидві").containsExactly("first", "second", "second");
     }
+
+    // DEV-26: дескриптор прив'язаний до аркуша, а не до імені: повторне використання імені його не оживляє
+    @Test
+    void aSheetHandleOfARolledBackSheetStaysDeadWhenTheNameIsUsedAgain() {
+        Sheet[] stale = new Sheet[1];
+        assertThatThrownBy(() -> book.transaction("add a sheet, then fail", () -> {
+            stale[0] = book.addSheet("Data");
+            throw new IllegalStateException("fails");
+        })).isInstanceOf(IllegalStateException.class);
+        Sheet again = book.addSheet("Data");
+        again.setCell("A1", "5");
+        assertThatThrownBy(() -> stale[0].getValue("A1")).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("no such sheet");
+        assertThatThrownBy(() -> stale[0].setCell("A1", "9")).isInstanceOf(IllegalArgumentException.class);
+        assertThat(stale[0].name()).isEqualTo("Data");
+        assertThat(again.getValue("A1")).isEqualTo(num(5));
+        assertThat(book.sheet("Data").getValue("A1")).isEqualTo(num(5));
+        // дескриптор аркуша, що пережив транзакцію, і дескриптор, отриманий за іменем, працюють
+        Sheet[] kept = new Sheet[1];
+        book.transaction("add a sheet", () -> kept[0] = book.addSheet("Other"));
+        kept[0].setCell("A1", "1");
+        assertThat(book.sheet("Other").getValue("A1")).isEqualTo(num(1));
+    }
 }

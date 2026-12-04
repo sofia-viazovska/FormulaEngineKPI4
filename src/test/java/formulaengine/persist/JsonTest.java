@@ -207,4 +207,13 @@ class JsonTest {
         Object value = Map.of("lists", lists, "flags", flags);
         assertThat(Json.parse(Json.write(value))).isEqualTo(value);
     }
+
+    /** Символ одразу після цифр (зокрема «:» поруч із «9» в ASCII) не є частиною числа: відмова не про розмір числа. */
+    @Test
+    void aCharacterRightAfterTheDigitsIsNotPartOfTheNumber() {
+        for (String text : new String[] {"[1:]", "[19:]", "[1/]", "[1@]"}) {
+            assertThat(failure(text).getMessage()).as(text).doesNotContain("64 bits");
+        }
+        assertThat(Json.parse("[12]")).isEqualTo(List.of(12L));
+    }
 }

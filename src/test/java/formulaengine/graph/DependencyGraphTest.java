@@ -32,6 +32,27 @@ class DependencyGraphTest {
     }
 
     @Test
+    void rangesOnTheEdgesOfTheGridAreTracked() {
+        DependencyGraph graph = new DependencyGraph();
+        graph.setFormula(key("T1"), List.of(dep("A1:A1048576")), false);
+        graph.setFormula(key("T2"), List.of(dep("A1048576:B1048576")), false);
+        graph.setFormula(key("T3"), List.of(dep("XFD1:XFD1")), false);
+        graph.setFormula(key("T4"), List.of(dep("XFD1048576:XFD1048576")), false);
+        graph.setFormula(key("T5"), List.of(dep("A1048575:A1048576")), false);
+        assertThat(graph.directDependents(key("A1048576"))).containsExactlyInAnyOrder(key("T1"), key("T2"), key("T5"));
+        assertThat(graph.directDependents(key("B1048576"))).containsExactly(key("T2"));
+        assertThat(graph.directDependents(key("A1048575"))).containsExactlyInAnyOrder(key("T1"), key("T5"));
+        assertThat(graph.directDependents(key("A1048574"))).containsExactly(key("T1"));
+        assertThat(graph.directDependents(key("A1"))).containsExactly(key("T1"));
+        assertThat(graph.directDependents(key("XFD1"))).containsExactly(key("T3"));
+        assertThat(graph.directDependents(key("XFD1048576"))).containsExactly(key("T4"));
+        assertThat(graph.directDependents(key("XFD2"))).isEmpty();
+        graph.removeFormula(key("T2"));
+        assertThat(graph.directDependents(key("B1048576"))).isEmpty();
+        assertThat(graph.directDependents(key("A1048576"))).containsExactlyInAnyOrder(key("T1"), key("T5"));
+    }
+
+    @Test
     void removingAFormulaForgetsItsDependenciesAndFlag() {
         DependencyGraph graph = new DependencyGraph();
         graph.setFormula(key("B1"), List.of(dep("A1"), dep("C1:C3")), true);

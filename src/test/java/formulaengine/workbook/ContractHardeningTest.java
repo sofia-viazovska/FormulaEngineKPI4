@@ -8,6 +8,7 @@ import formulaengine.parser.OpenFormulaParser;
 import formulaengine.ref.CellAddress;
 import formulaengine.ref.CellRef;
 import formulaengine.ref.RangeAddress;
+import formulaengine.value.NumberValue;
 import formulaengine.version.VersionId;
 import formulaengine.version.VersionStore;
 import java.io.ByteArrayOutputStream;
@@ -42,6 +43,7 @@ class ContractHardeningTest {
         refused("sheet", () -> book.sheet(null));
         refused("label", () -> book.transaction(null, () -> { }));
         refused("action", () -> book.transaction("x", null));
+        refused("listener", () -> book.subscribe(null));
     }
 
     @Test
@@ -145,5 +147,52 @@ class ContractHardeningTest {
         assertThat(target.cellCount()).isEqualTo((1L << 22) + 1);
         assertThatThrownBy(() -> sheet.fill(RangeAddress.of("A1"), target))
                 .isInstanceOf(IllegalArgumentException.class).hasMessageContaining("4194305");
+    }
+
+    @Test
+    void aRangeOnTheLastRowOrColumnOfTheGridIsRecalculated() {
+        sheet.setCell("B1", "=SUM([.A1:.A1048576])");
+        sheet.setCell("A1048576", "5");
+        assertThat(sheet.getValue("B1")).isEqualTo(new NumberValue(5));
+        sheet.setCell("A1048576", "7");
+        assertThat(sheet.getValue("B1")).isEqualTo(new NumberValue(7));
+        sheet.setCell("D1", "=SUM([.A1048576:.B1048576])");
+        sheet.setCell("B1048576", "3");
+        assertThat(sheet.getValue("D1")).isEqualTo(new NumberValue(10));
+        sheet.setCell("A1048576", "1");
+        assertThat(sheet.getValue("D1")).isEqualTo(new NumberValue(4));
+        sheet.setCell("E1", "=SUM([.A1:.A1])");
+        sheet.setCell("A1", "2");
+        assertThat(sheet.getValue("E1")).isEqualTo(new NumberValue(2));
+        sheet.setCell("F1", "=SUM([.XFD1:.XFD1048576])");
+        sheet.setCell("XFD1048576", "9");
+        assertThat(sheet.getValue("F1")).isEqualTo(new NumberValue(9));
+        sheet.setCell("XFD1", "1");
+        assertThat(sheet.getValue("F1")).isEqualTo(new NumberValue(10));
+    }
+
+    @Test
+    void eachSubscriptionIsSeparateAndItsHandleIsIdempotent() {
+        int[] calls = {0};
+        ChangeListener listener = change -> calls[0]++;
+        Runnable first = book.subscribe(listener);
+        Runnable second = book.subscribe(listener);
+        sheet.setCell("A1", "1");
+        assertThat(calls[0]).as("те саме об'єкт підписано двічі: двічі й викликано").isEqualTo(2);
+        first.run();
+        first.run(); // повторний виклик того самого дескриптора нічого не робить
+        sheet.setCell("A1", "2");
+        assertThat(calls[0]).as("друга підписка жива").isEqualTo(3);
+        second.run();
+        sheet.setCell("A1", "3");
+        assertThat(calls[0]).isEqualTo(3);
+    }
+
+    // DEV-06: ліміт довжини формули рахується в символах
+    @Test
+    void aFormulaOfSixHundredCharactersOutsideTheBmpIsAccepted() {
+        SetCellResult result = sheet.setCell("A1", "=\"" + "😀".repeat(600) + "\"");
+        assertThat(result).isInstanceOf(SetCellResult.Accepted.class);
+        assertThat(sheet.setCell("A2", "=\"" + "😀".repeat(1022) + "\"")).isInstanceOf(SetCellResult.Rejected.class);
     }
 }
