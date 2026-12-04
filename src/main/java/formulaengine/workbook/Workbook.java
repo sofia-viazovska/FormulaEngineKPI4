@@ -58,6 +58,8 @@ import java.util.function.Supplier;
 public final class Workbook {
 
     private final Map<String, Map<CellAddress, Cell>> sheets = new LinkedHashMap<>();
+    /** Покоління кожного аркуша: дескриптор {@link Sheet} працює, лише поки його маркер — поточний для імені (DEV-26). */
+    private final Map<String, Object> sheetTokens = new HashMap<>();
     private final Map<String, UsedArea> areas = new HashMap<>();
     private final DependencyGraph graph = new DependencyGraph();
     private final OpenFormulaParser parser = new OpenFormulaParser();
@@ -244,8 +246,9 @@ public final class Workbook {
      * Додавання аркуша не входить у журнал: скасувати його не можна. Якщо транзакцію, що додала аркуш, відкочено,
      * аркуш зникає разом з її змінами (DEV-26).
      *
-     * Дескриптор {@link Sheet} аркуша, що зник після відкоту, лишається об'єктом, але кожен його виклик кидає
-     * {@link IllegalArgumentException} («no such sheet»), так само як {@link #sheet(String)} для невідомого імені.
+     * Дескриптор {@link Sheet} аркуша, що зник після відкоту, лишається об'єктом, але кожен його виклик (крім
+     * {@link Sheet#name()}) кидає {@link IllegalArgumentException} («no such sheet»), так само як {@link #sheet(String)}
+     * для невідомого імені, і після того, як те саме ім'я отримав інший аркуш: дескриптор прив'язаний до аркуша, а не до імені.
      *
      * @throws IllegalArgumentException порожнє або вже зайняте ім'я
      */
@@ -254,18 +257,27 @@ public final class Workbook {
         if (name.isEmpty() || sheets.containsKey(name)) {
             throw new IllegalArgumentException("invalid or duplicate sheet name: '" + name + "'");
         }
+        Object token = new Object();
         mutate("Add sheet " + name, Commit.NONE, () -> {
             sheets.put(name, new HashMap<>());
+            sheetTokens.put(name, token);
             areas.put(name, new UsedArea());
             tx.addedSheets.add(name);
             tx.pending.addAll(graph.formulasReferencingSheet(name));
         });
-        return new Sheet(this, name);
+        return new Sheet(this, name, token);
     }
 
     public Sheet sheet(String name) {
         requireSheet(name);
-        return new Sheet(this, name);
+        return new Sheet(this, name, sheetTokens.get(name));
+    }
+
+    /** Єдина перевірка наявності аркуша для операцій через {@link Sheet}: дескриптор указує на аркуш, що існує зараз: ім'я, яке після відкоту зайняв інший аркуш, його не оживляє. */
+    void requireCurrent(String name, Object token) {
+        if (sheetTokens.get(name) != token) {
+            throw new IllegalArgumentException("no such sheet: '" + name + "'");
+        }
     }
 
     public boolean hasSheet(String name) {
@@ -282,12 +294,16 @@ public final class Workbook {
      * Підписує слухача змін. Виняток слухача не зупиняє мутацію й інших слухачів: його отримує обробник із
      * {@link #setListenerFailureHandler}, а за його відсутності — журнал (WARNING).
      *
-     * @return дія, що скасовує підписку
+     * Кожен виклик створює окрему підписку, навіть для того самого об'єкта слухача: його буде викликано стільки разів, скільки
+     * разів його підписано.
+     *
+     * @return дія, що скасовує саме цю підписку; повторний виклик нічого не робить і не зачіпає інших підписок
      */
     public Runnable subscribe(ChangeListener listener) {
         Objects.requireNonNull(listener, "listener");
-        listeners.add(listener);
-        return () -> listeners.remove(listener);
+        ChangeListener subscription = listener::changed; // власний запис на кожну підписку: рівність слухачів не береться до уваги
+        listeners.add(subscription);
+        return () -> listeners.remove(subscription);
     }
 
     /** Підключає діагностику порядку обчислення (або {@code null}, щоб вимкнути). Див. {@link TraceListener}. */
@@ -370,19 +386,16 @@ public final class Workbook {
     // ---- структурні операції (їх викликає Sheet)
 
     ChangeSet insert(Axis axis, String sheet, int at, int count) {
-        requireSheet(sheet);
         return structural("Insert " + count + (axis == Axis.ROW ? " row(s) at " : " column(s) at ") + at,
                 () -> StructuralEdits.insert(axis, sheet, at, count, inputs()), sheet);
     }
 
     ChangeSet delete(Axis axis, String sheet, int at, int count) {
-        requireSheet(sheet);
         return structural("Delete " + count + (axis == Axis.ROW ? " row(s) at " : " column(s) at ") + at,
                 () -> StructuralEdits.delete(axis, sheet, at, count, inputs()), sheet);
     }
 
     ChangeSet fill(String sheet, RangeAddress source, RangeAddress target) {
-        requireSheet(sheet);
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(target, "target");
         return structural("Fill " + target, () -> StructuralEdits.fill(sheet, source, target, inputs()), sheet);
@@ -399,8 +412,8 @@ public final class Workbook {
      */
     private static List<Edit> requireStorable(List<Edit> edits) {
         for (Edit edit : edits) {
-            if (edit.after().startsWith("=") && edit.after().length() > FormulaLimits.MAX_FORMULA_LENGTH) {
-                throw new FormulaTooLongException("the edit would rewrite " + edit.cell() + " to " + edit.after().length()
+            if (edit.after().startsWith("=") && FormulaLimits.length(edit.after()) > FormulaLimits.MAX_FORMULA_LENGTH) {
+                throw new FormulaTooLongException("the edit would rewrite " + edit.cell() + " to " + FormulaLimits.length(edit.after())
                         + " characters, over the limit of " + FormulaLimits.MAX_FORMULA_LENGTH);
             }
         }
@@ -417,7 +430,6 @@ public final class Workbook {
     // ---- читання
 
     CellView view(String sheet, CellAddress address) {
-        requireSheet(sheet);
         if (tx != null) {
             flush(); // усередині транзакції значення можуть бути ще не перераховані
         }
@@ -427,7 +439,6 @@ public final class Workbook {
 
     /** Усі непорожні клітинки аркуша, рядок за рядком. */
     Map<CellAddress, CellView> cells(String sheet) {
-        requireSheet(sheet);
         if (tx != null) {
             flush();
         }
@@ -444,7 +455,6 @@ public final class Workbook {
     // ---- запис клітинки
 
     SetCellResult setCell(String sheet, CellAddress address, String input) {
-        requireSheet(sheet);
         ParsedInput parsed = ParsedInput.classify(input, parser);
         if (parsed instanceof ParsedInput.Invalid invalid) {
             return new SetCellResult.Rejected(invalid.error());
@@ -623,6 +633,7 @@ public final class Workbook {
         });
         for (int i = tx.addedSheets.size() - 1; i >= 0; i--) {
             sheets.remove(tx.addedSheets.get(i));
+            sheetTokens.remove(tx.addedSheets.get(i));
             areas.remove(tx.addedSheets.get(i));
         }
     }

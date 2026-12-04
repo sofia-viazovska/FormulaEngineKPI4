@@ -17,8 +17,8 @@ public final class OpenFormulaParser implements FormulaParser {
     @Override
     public ParseResult parse(String formula) {
         Objects.requireNonNull(formula, "formula");
-        if (formula.length() > FormulaLimits.MAX_FORMULA_LENGTH) {
-            return failure(FormulaLimits.MAX_FORMULA_LENGTH, ParseError.Kind.FORMULA_TOO_LONG,
+        if (FormulaLimits.length(formula) > FormulaLimits.MAX_FORMULA_LENGTH) {
+            return failure(formula.offsetByCodePoints(0, FormulaLimits.MAX_FORMULA_LENGTH), ParseError.Kind.FORMULA_TOO_LONG,
                     "formula is longer than " + FormulaLimits.MAX_FORMULA_LENGTH + " characters");
         }
         try {

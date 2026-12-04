@@ -13,6 +13,9 @@ import java.util.Locale;
 /** LEFT (6.20.12), RIGHT, MID, LEN (6.20.13), UPPER, LOWER, FIND, SUBSTITUTE, TRIM, EXACT, REPT. Довжина й позиції рахуються в символах Unicode, а не в байтах. */
 final class TextFunctions {
 
+    /** Найбільше значення кількості символів, позиції чи номера входження: вище — #VALUE! (LibreOffice: Err:502, DEV-74). */
+    private static final double MAX_COUNT = Integer.MAX_VALUE;
+
     private TextFunctions() {
     }
 
@@ -33,7 +36,7 @@ final class TextFunctions {
             }
             length = Math.floor(ln.value());
         }
-        if (length < 0) {
+        if (length < 0 || length > MAX_COUNT) {
             return Results.error(formulaengine.value.ErrorValue.VALUE);
         }
         String s = t.value();
@@ -72,7 +75,7 @@ final class TextFunctions {
             }
             length = Math.floor(ln.value());
         }
-        if (length < 0) {
+        if (length < 0 || length > MAX_COUNT) {
             return Results.error(formulaengine.value.ErrorValue.VALUE);
         }
         String s = t.value();
@@ -98,7 +101,7 @@ final class TextFunctions {
             }
             numbers[i] = Math.floor(n.value());
         }
-        if (numbers[0] < 1 || numbers[1] < 0) {
+        if (numbers[0] < 1 || numbers[1] < 0 || numbers[0] > MAX_COUNT || numbers[1] > MAX_COUNT) {
             return Results.error(formulaengine.value.ErrorValue.VALUE);
         }
         String s = t.value();
@@ -163,7 +166,7 @@ final class TextFunctions {
                 return Results.of(n);
             }
             instance = Math.floor(number.value());
-            if (instance < 1) {
+            if (instance < 1 || instance > MAX_COUNT) {
                 return Results.error(formulaengine.value.ErrorValue.VALUE);
             }
         }

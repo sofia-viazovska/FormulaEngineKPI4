@@ -12,10 +12,18 @@ public final class Sheet {
 
     private final Workbook workbook;
     private final String name;
+    private final Object token;
 
-    Sheet(Workbook workbook, String name) {
+    Sheet(Workbook workbook, String name, Object token) {
         this.workbook = workbook;
         this.name = name;
+        this.token = token;
+    }
+
+    /** Ім'я, якщо цей аркуш ще існує в книзі; інакше {@link IllegalArgumentException} (DEV-26). */
+    private String live() {
+        workbook.requireCurrent(name, token);
+        return name;
     }
 
     public String name() {
@@ -24,7 +32,7 @@ public final class Sheet {
 
     /** @param input текст користувача: число, текст або формула, що починається з «=» */
     public SetCellResult setCell(CellAddress address, String input) {
-        return workbook.setCell(name, Objects.requireNonNull(address, "address"), input);
+        return workbook.setCell(live(), Objects.requireNonNull(address, "address"), input);
     }
 
     public SetCellResult setCell(String a1, String input) {
@@ -36,7 +44,7 @@ public final class Sheet {
     }
 
     public CellView getCell(CellAddress address) {
-        return workbook.view(name, Objects.requireNonNull(address, "address"));
+        return workbook.view(live(), Objects.requireNonNull(address, "address"));
     }
 
     public CellView getCell(String a1) {
@@ -53,31 +61,31 @@ public final class Sheet {
 
     /** Усі непорожні клітинки, рядок за рядком: для відображення аркуша й збереження. */
     public Map<CellAddress, CellView> cells() {
-        return workbook.cells(name);
+        return workbook.cells(live());
     }
 
     // ---- структурні операції: кожна — одна операція журналу, одна подія
 
     /** Вставляє {@code count} порожніх рядків перед рядком {@code at}; посилання на всіх аркушах зсуваються. */
     public ChangeSet insertRows(int at, int count) {
-        return workbook.insert(Axis.ROW, name, at, count);
+        return workbook.insert(Axis.ROW, live(), at, count);
     }
 
     /** Видаляє рядки; посилання на видалені клітинки стають {@code [#REF!]}, діапазони стискаються. */
     public ChangeSet deleteRows(int at, int count) {
-        return workbook.delete(Axis.ROW, name, at, count);
+        return workbook.delete(Axis.ROW, live(), at, count);
     }
 
     public ChangeSet insertColumns(int at, int count) {
-        return workbook.insert(Axis.COLUMN, name, at, count);
+        return workbook.insert(Axis.COLUMN, live(), at, count);
     }
 
     public ChangeSet deleteColumns(int at, int count) {
-        return workbook.delete(Axis.COLUMN, name, at, count);
+        return workbook.delete(Axis.COLUMN, live(), at, count);
     }
 
     /** Автозаповнення: клітинки {@code target} беруть вміст {@code source}, що повторюється; відносні посилання зсуваються. */
     public ChangeSet fill(RangeAddress source, RangeAddress target) {
-        return workbook.fill(name, source, target);
+        return workbook.fill(live(), source, target);
     }
 }
