@@ -424,6 +424,9 @@ class BoundaryBehaviourTest {
             MOD(1E300;0.00001)             | 0
             MOD(1E308;1E-10)               | #VALUE!
             MOD(-1E308;1E-10)              | #VALUE!
+            MOD(5;1E-301)                  | 0
+            MOD(-5;1E-301)                 | 0
+            MOD(5;1E-310)                  | #VALUE!
             """)
     void modOfIntegersIsExactBelowTwoToThe53AndZeroForQuotientsWithoutFractionDigits(String formula, String expected) {
         assertThat(eval(formula, data())).isEqualTo(expected);
@@ -447,14 +450,5 @@ class BoundaryBehaviourTest {
         assertThat(eval("SMALL([.A1:.A3];3.5)", book)).isEqualTo("3");
         assertThat(eval("VLOOKUP(2;[.A1:.C3];3.9;FALSE())", book)).as("стовпець 3,9 це третій").isEqualTo("20");
         assertThat(eval("FIND(\"c\";\"abc\";3.5)")).as("початок 3,5 це 3").isEqualTo("3");
-    }
-
-    /** Тип порівняння в MATCH задає знак, а не ціла частина: 0,5 — це «найбільше не більше за ключ», а не точний пошук. */
-    @Test
-    void theMatchTypeIsReadByItsSignNotByItsIntegerPart() {
-        MapBook book = data();
-        assertThat(eval("MATCH(2.5;[.A1:.A3];0.5)", book)).isEqualTo("2");
-        assertThat(eval("MATCH(2.5;[.A1:.A3];-0.5)", MapBook.cells("A1", 3, "A2", 2, "A3", 1))).as("−0,5 це «найменше не менше за ключ»").isEqualTo("1");
-        assertThat(eval("MATCH(2.5;[.A1:.A3];0)", book)).isEqualTo("#N/A");
     }
 }

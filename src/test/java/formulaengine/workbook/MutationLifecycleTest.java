@@ -448,6 +448,13 @@ class MutationLifecycleTest {
     }
 
     @Test
+    void savingToANullStreamIsANullPointerEvenInsideATransaction() {
+        assertThatThrownBy(() -> book.save(null)).isInstanceOf(NullPointerException.class);
+        book.transaction("tx", () ->
+                assertThatThrownBy(() -> book.save(null)).as("перевірка аргументу йде перед перевіркою стану").isInstanceOf(NullPointerException.class));
+    }
+
+    @Test
     void savingToAFileInsideATransactionIsRefusedAndWritesNothing(@org.junit.jupiter.api.io.TempDir java.nio.file.Path dir) {
         java.nio.file.Path file = dir.resolve("book.json");
         book.transaction("tx", () ->
@@ -487,6 +494,84 @@ class MutationLifecycleTest {
         s.setCell("A1", "1");
         s.setCell("A1", "2");
         assertThat(seen).as("перший слухач бачить одну подію, другий — обидві").containsExactly("first", "second", "second");
+    }
+
+    // DEV-28: підписка й відписка під час доставки діють з наступної події, а не з поточної
+    @Test
+    void aListenerRemovedByAnotherListenerStillGetsTheEventInProgressButNotTheNextOne() {
+        List<String> seen = new ArrayList<>();
+        Runnable[] removeSecond = new Runnable[1];
+        book.subscribe(change -> {
+            seen.add("first " + change.changes().get(0).cell().address());
+            removeSecond[0].run();
+        });
+        removeSecond[0] = book.subscribe(change -> seen.add("second " + change.changes().get(0).cell().address()));
+        s.setCell("A1", "1");
+        s.setCell("B1", "2");
+        assertThat(seen).containsExactly("first A1", "second A1", "first B1");
+    }
+
+    @Test
+    void aListenerAddedDuringDeliveryMissesTheEventInProgressAndGetsTheEventsQueuedAfterIt() {
+        List<String> late = new ArrayList<>();
+        boolean[] added = {false};
+        book.subscribe(change -> {
+            if (!added[0]) {
+                added[0] = true;
+                book.subscribe(c -> late.add(c.changes().get(0).cell().address().toString()));
+                s.setCell("B1", "2"); // подія B1 стає в чергу за поточною: нова підписка її вже бачить
+            }
+        });
+        s.setCell("A1", "1");
+        s.setCell("C1", "3");
+        assertThat(late).as("A1 пропущено, B1 з черги й C1 після").containsExactly("B1", "C1");
+    }
+
+    @Test
+    void severalQueuedEventsAreDeliveredInCommitOrderToEveryListenerEvenWhenOneUnsubscribesBetweenThem() {
+        List<String> first = new ArrayList<>();
+        List<String> second = new ArrayList<>();
+        Runnable[] stop = new Runnable[1];
+        book.subscribe(change -> {
+            if (change.changes().get(0).cell().address().toString().equals("A1")) {
+                s.setCell("B1", "1");
+                s.setCell("C1", "2");
+                s.setCell("D1", "3");
+            }
+        });
+        stop[0] = book.subscribe(change -> {
+            String cell = change.changes().get(0).cell().address().toString();
+            first.add(cell);
+            if (cell.equals("B1")) {
+                stop[0].run(); // відписується посеред черги з чотирьох подій
+            }
+        });
+        book.subscribe(change -> second.add(change.changes().get(0).cell().address().toString()));
+        s.setCell("A1", "0");
+        assertThat(first).containsExactly("A1", "B1");
+        assertThat(second).containsExactly("A1", "B1", "C1", "D1");
+        s.setCell("E1", "4");
+        assertThat(first).as("після відписки нових подій немає").containsExactly("A1", "B1");
+        assertThat(second).endsWith("E1");
+    }
+
+    @Test
+    void aListenerThatReplacesItsOwnSubscriptionIsNotCalledAgainThroughTheOldOne() {
+        List<String> seen = new ArrayList<>();
+        Runnable[] current = new Runnable[1];
+        ChangeListener resubscribing = change -> {
+            seen.add(change.changes().get(0).cell().address().toString());
+            current[0].run();
+            current[0] = book.subscribe(this::unused);
+        };
+        current[0] = book.subscribe(resubscribing);
+        s.setCell("A1", "1");
+        s.setCell("B1", "2");
+        assertThat(seen).as("перша підписка скасована під час першої події, нова — інший слухач").containsExactly("A1");
+    }
+
+    private void unused(ChangeSet changes) {
+        // слухач, що нічого не робить: потрібен, щоб підписатися знову
     }
 
     // DEV-26: дескриптор прив'язаний до аркуша, а не до імені: повторне використання імені його не оживляє

@@ -211,6 +211,17 @@ class VersionStoreTest {
     }
 
     @Test
+    void aDeltaRightAfterAFullSnapshotHoldsOnlyWhatChangedSinceThatSnapshot() {
+        VersionStore store = new VersionStore(10);
+        store.save("a", state("S!A1", "1", "S!A2", "2"));
+        store.save("b", state("S!A1", "1", "S!A2", "3"));
+        assertThat(store.entries().get(1).full()).isFalse();
+        assertThat(store.entries().get(1).changes()).as("лише A2, а не весь стан").containsExactly(new Edit(key("S", "A2"), "2", "3"));
+        store.save("c", state("S!A1", "1", "S!A2", "3", "S!A3", "x"));
+        assertThat(store.entries().get(2).changes()).containsExactly(new Edit(key("S", "A3"), "", "x"));
+    }
+
+    @Test
     void aDeltaMayCreateChangeAndClearCells() {
         VersionStore store = VersionStore.restore(3, List.of(
                 full(1, state("S!A1", "1")),

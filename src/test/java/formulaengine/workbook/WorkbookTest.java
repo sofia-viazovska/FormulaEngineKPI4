@@ -10,6 +10,7 @@ import formulaengine.eval.FormulaEvaluator;
 import formulaengine.parser.Ast;
 import formulaengine.ref.CellAddress;
 import formulaengine.ref.CellRef;
+import formulaengine.ref.RangeAddress;
 import formulaengine.value.EmptyValue;
 import formulaengine.value.ErrorCode;
 import formulaengine.value.ErrorValue;
@@ -249,6 +250,21 @@ class WorkbookTest {
         s.setCell("B1", "=SUM([$Data.A1:.A3])");
         data.setCell("A3", "5");
         assertThat(s.getValue("B1")).isEqualTo(num(6));
+    }
+
+    @Test
+    void sumproductReadsItsRangesFromTheSheetTheyNameNotFromTheCurrentOne() {
+        Sheet data = book.addSheet("Data");
+        data.setCell("A1", "2");
+        data.setCell("A2", "3");
+        data.setCell("B1", "10");
+        data.setCell("B2", "100");
+        s.setCell("A1", "7");
+        s.setCell("A2", "7");
+        s.setCell("B1", "7");
+        s.setCell("B2", "7");
+        s.setCell("C1", "=SUMPRODUCT([$Data.A1:.A2];[$Data.B1:.B2])");
+        assertThat(s.getValue("C1")).isEqualTo(num(320));
     }
 
     // DEV-25: Відсутній аркуш
@@ -655,6 +671,36 @@ class WorkbookTest {
         sheet.setCell("A5", "");
         sheet.setCell("B1", "=1");
         assertThat(seenRows).containsExactly(1);
+    }
+
+    @Test
+    void theCellReaderRefusesARangeJustOverTheReadLimitAndServesOneExactlyAtIt() {
+        List<Object> outcomes = new ArrayList<>();
+        Workbook probe = new Workbook((ast, origin, cells) -> {
+            for (String last : List.of("D1048576", "E838861")) {
+                try {
+                    outcomes.add(cells.read(null, new RangeAddress(CellAddress.of("A1"), CellAddress.of(last))).size());
+                } catch (formulaengine.eval.RangeTooLargeException e) {
+                    outcomes.add(e.getMessage());
+                }
+            }
+            return new NumberValue(0);
+        });
+        probe.addSheet("S").setCell("A1", "=1");
+        assertThat(outcomes).containsExactly(4_194_304, "range of 4194305 cells is larger than 4194304");
+    }
+
+    @Test
+    void theEvaluatorIsHandedTheAddressOfTheCellBeingCalculated() {
+        List<String> origins = new ArrayList<>();
+        Workbook probe = new Workbook((ast, origin, cells) -> {
+            origins.add(origin.toString());
+            return new NumberValue(0);
+        });
+        Sheet sheet = probe.addSheet("S");
+        sheet.setCell("C7", "=1");
+        sheet.setCell("E2", "=1");
+        assertThat(origins).containsExactly("C7", "E2");
     }
 
     @Test

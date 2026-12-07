@@ -353,6 +353,32 @@ class PersistenceTest {
         assertThat(loaded.sheet("S").getValue("A" + rows)).isEqualTo(new formulaengine.value.TextValue(last));
     }
 
+    /**
+     * Багатобайтові символи (кирилиця — 2 байти, емодзі — 4) не губляться, коли потік віддає по 1, 2 чи 3 байти за
+     * виклик: символ UTF-8 розрізається між викликами {@code read}, а книга з версіями відновлюється до того самого запису.
+     */
+    @ParameterizedTest(name = "по {0} байт(и) за виклик")
+    @CsvSource({"1", "2", "3"})
+    void multiByteTextSurvivesAStreamThatGivesOneToThreeBytesPerRead(int piece) throws IOException {
+        Workbook book = new Workbook();
+        Sheet s = book.addSheet("Аркуш😀");
+        s.setCell("A1", "Привіт, світе");
+        s.setCell("A2", "😀😀 \u00A0 текст");
+        s.setCell("B1", "=LEN(A1)+LEN(A2)");
+        book.versions().save("перша версія 😀");
+        s.setCell("A1", "змінено");
+        byte[] bytes = save(book);
+        InputStream in = new java.io.FilterInputStream(new ByteArrayInputStream(bytes)) {
+            @Override
+            public int read(byte[] b, int off, int len) throws IOException {
+                return super.read(b, off, Math.min(len, piece));
+            }
+        };
+        Workbook loaded = Workbook.load(in);
+        assertThat(save(loaded)).as("той самий запис байт у байт").isEqualTo(bytes);
+        assertThat(loaded.sheet("Аркуш😀").getValue("A2")).isEqualTo(new formulaengine.value.TextValue("😀😀 \u00A0 текст"));
+    }
+
     /** Відмова називає причину й місце: зміст (без позиції) повідомляє, що саме не так, а не лише який це вид помилки. */
     @Test
     void aRejectedFileSaysWhatIsWrongWithIt() {

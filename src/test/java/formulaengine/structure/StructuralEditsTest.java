@@ -66,6 +66,17 @@ class StructuralEditsTest {
     // ---- вставка
 
     @Test
+    void referencesInsideEveryKindOfExpressionNodeAreShifted() {
+        assertThat(formulaAfterInsertRows("=-[.A5]", 2, 1)).isEqualTo("=-[.A6]");
+        assertThat(formulaAfterInsertRows("=[.A5]%", 2, 1)).isEqualTo("=[.A6]%");
+        assertThat(formulaAfterInsertRows("=-[.A5]%", 2, 1)).isEqualTo("=-[.A6]%");
+        assertThat(formulaAfterInsertRows("=[.A5]*[.A6]", 2, 1)).isEqualTo("=[.A6]*[.A7]");
+        assertThat(formulaAfterInsertRows("=-SUM([.A5];[.A6])", 2, 1)).isEqualTo("=-SUM([.A6];[.A7])");
+        assertThat(formulaAfterDeleteRows("=-[.A5]", 2, 1)).isEqualTo("=-[.A4]");
+        assertThat(formulaAfterDeleteRows("=[.A5]%", 2, 1)).isEqualTo("=[.A4]%");
+    }
+
+    @Test
     void insertingRowsMovesReferencesAtAndBelowThePointAndLeavesThoseAbove() {
         assertThat(formulaAfterInsertRows("=[.A1]+[.A2]+[.A3]", 2, 1)).isEqualTo("=[.A1]+[.A3]+[.A4]");
     }
@@ -111,6 +122,22 @@ class StructuralEditsTest {
         Map<CellRef, String> inputs = book(s("A1000"), "=[.B1]+[.B2]");
         List<Edit> edits = StructuralEdits.insert(Axis.COLUMN, "S", 2, 1, inputs);
         assertThat(apply(inputs, edits).get(s("A1000"))).isEqualTo("=[.C1]+[.C2]");
+    }
+
+    @Test
+    void aDeletionBelowARangeLeavesItsEndsWhereTheyWere() {
+        assertThat(formulaAfterDeleteRows("=SUM([.A1:.A3])", 10, 1)).isEqualTo("=SUM([.A1:.A3])");
+        assertThat(formulaAfterDeleteRows("=SUM([.A1:.A3])", 4, 2)).isEqualTo("=SUM([.A1:.A3])");
+        assertThat(formulaAfterDeleteRows("=SUM([.A12:.A14])", 10, 2)).isEqualTo("=SUM([.A10:.A12])");
+        assertThat(formulaAfterDeleteRows("=SUM([.A1:.A14])", 10, 2)).isEqualTo("=SUM([.A1:.A12])");
+    }
+
+    @Test
+    void absoluteMarksSurviveAShiftAlongEitherAxis() {
+        Map<CellRef, String> inputs = book(s("A1000"), "=[.$B$5]+[.$B6]+[.C$7]");
+        assertThat(apply(inputs, StructuralEdits.insert(Axis.COLUMN, "S", 2, 1, inputs)).get(s("A1000")))
+                .isEqualTo("=[.$C$5]+[.$C6]+[.D$7]");
+        assertThat(formulaAfterInsertRows("=[.$B$5]+[.$B6]+[.C$7]", 2, 1)).isEqualTo("=[.$B$6]+[.$B7]+[.C$8]");
     }
 
     @Test

@@ -44,6 +44,10 @@ class IndexAndMatchTest {
     @Test
     void indexRoundsFractionalPositionsDown() {
         assertThat(eval("INDEX([.A1:.C3];2.9;1.9)", grid())).isEqualTo("4");
+        // дробова частина відкидається ще до перевірки меж: 3,9 у діапазоні з трьох рядків — це рядок 3, а не вихід за межі
+        assertThat(eval("INDEX([.A1:.C3];3.9;3.9)", grid())).isEqualTo(eval("INDEX([.A1:.C3];3;3)", grid())).isNotEqualTo("#REF!");
+        assertThat(eval("INDEX([.A1:.C3];3.5;1)", grid())).isEqualTo(eval("INDEX([.A1:.C3];3;1)", grid())).isNotEqualTo("#REF!");
+        assertThat(eval("INDEX([.A1:.C3];1;3.5)", grid())).isEqualTo(eval("INDEX([.A1:.C3];1;3)", grid())).isNotEqualTo("#REF!");
     }
 
     @Test
@@ -63,9 +67,13 @@ class IndexAndMatchTest {
         assertThat(eval("INDEX([.A1:.C4];4;1)", grid())).isEqualTo("0");
     }
 
+    // DEV-75: перший аргумент, що не є діапазоном, — #VALUE! (LibreOffice: #REF!)
     @Test
     void indexOnAScalarIsAValueError() {
         assertThat(eval("INDEX(5;1)")).isEqualTo("#VALUE!");
+        assertThat(eval("INDEX(5;1;1)")).isEqualTo("#VALUE!");
+        assertThat(eval("INDEX(\"a\";1)")).isEqualTo("#VALUE!");
+        assertThat(eval("INDEX(TRUE();1)")).isEqualTo("#VALUE!");
     }
 
     @Test
@@ -116,15 +124,39 @@ class IndexAndMatchTest {
         assertThat(eval("MATCH(0;[.A1:.A5])", ascending())).isEqualTo("#N/A");
     }
 
-    // DEV-49: будь-який тип > 0 діє як 1, будь-який < 0 — як −1 (LibreOffice поводиться так само)
+    /**
+     * DEV-49: тип MATCH читається як ціле з відкиданням дробової частини (як у LibreOffice 26.8.3.1): 0,9 — точний пошук,
+     * 1,5 — як 1, −1,5 — як −1, модуль ≥ 2 — помилка (LibreOffice дає Err:504). Очікувані значення зняті з LibreOffice
+     * 26.8.3.1 для ключів 2, 2,5, 100 і −100 над даними 1…6 за зростанням і за спаданням.
+     */
     @Test
-    void matchTypesBeyondTheThreeModesActAsTheirSign() {
-        for (String type : new String[] {"2", "0.5", "100", "1E300"}) {
-            assertThat(eval("MATCH(6;[.A1:.A5];" + type + ")", ascending())).as(type).isEqualTo("3");
-            assertThat(eval("MATCH(0;[.A1:.A5];" + type + ")", ascending())).as(type).isEqualTo("#N/A");
+    void matchTypeIsItsIntegerPartAndAMagnitudeOfTwoOrMoreIsAnError() {
+        String[] types = {"-3", "-2", "-1.5", "-1", "-0.9", "-0.5", "0", "0.5", "0.9", "1", "1.5", "2", "3", "10"};
+        String e = "#VALUE!";
+        String n = "#N/A";
+        String[][] ascending = {
+            {"2", e, e, n, n, "2", "2", "2", "2", "2", "2", "2", e, e, e},
+            {"2.5", e, e, n, n, n, n, n, n, n, "2", "2", e, e, e},
+            {"100", e, e, n, n, n, n, n, n, n, "6", "6", e, e, e},
+            {"-100", e, e, "6", "6", n, n, n, n, n, n, n, e, e, e}};
+        String[][] descending = {
+            {"2", e, e, "5", "5", "5", "5", "5", "5", "5", n, n, e, e, e},
+            {"2.5", e, e, "4", "4", n, n, n, n, n, n, n, e, e, e},
+            {"100", e, e, n, n, n, n, n, n, n, "6", "6", e, e, e},
+            {"-100", e, e, "6", "6", n, n, n, n, n, n, n, e, e, e}};
+        MapBook up = MapBook.cells("A1", 1, "A2", 2, "A3", 3, "A4", 4, "A5", 5, "A6", 6);
+        MapBook down = MapBook.cells("A1", 6, "A2", 5, "A3", 4, "A4", 3, "A5", 2, "A6", 1);
+        for (String[] row : ascending) {
+            for (int i = 0; i < types.length; i++) {
+                assertThat(eval("MATCH(" + row[0] + ";[.A1:.A6];" + types[i] + ")", up))
+                        .as("за зростанням, ключ " + row[0] + ", тип " + types[i]).isEqualTo(row[i + 1]);
+            }
         }
-        for (String type : new String[] {"-2", "-0.5", "-100"}) {
-            assertThat(eval("MATCH(6;[.A1:.A5];" + type + ")", ascending())).as(type).isEqualTo(eval("MATCH(6;[.A1:.A5];-1)", ascending()));
+        for (String[] row : descending) {
+            for (int i = 0; i < types.length; i++) {
+                assertThat(eval("MATCH(" + row[0] + ";[.A1:.A6];" + types[i] + ")", down))
+                        .as("за спаданням, ключ " + row[0] + ", тип " + types[i]).isEqualTo(row[i + 1]);
+            }
         }
     }
 

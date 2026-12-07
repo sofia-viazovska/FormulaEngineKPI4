@@ -2,6 +2,7 @@ package formulaengine.eval;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import formulaengine.eval.functions.FunctionRegistry;
 import formulaengine.ref.CellAddress;
 import formulaengine.value.ErrorValue;
 import formulaengine.value.NumberValue;
@@ -9,7 +10,9 @@ import formulaengine.value.TextValue;
 import formulaengine.value.Value;
 import formulaengine.workbook.Sheet;
 import formulaengine.workbook.Workbook;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -34,6 +37,7 @@ class TextLengthLimitTest {
             "UPPER([.A1])",
             "LOWER([.A1])",
             "SUBSTITUTE([.A1];\"_\";\"_\")",
+            "SUBSTITUTE([.A1];\"\";\"x\")",
             "[.A1]&\"\"",
             "\"\"&[.A1]",
             "REPT([.A1];1)");
@@ -128,5 +132,69 @@ class TextLengthLimitTest {
     void aHugeCountIsAnErrorUpToTheIntegerLimitOnly(String formula, String expected) {
         String text = expected == null ? "" : expected;
         assertThat(EvalTestSupport.eval(formula)).isEqualTo(text.startsWith("#") ? text : "\"" + text + "\"");
+    }
+
+    /**
+     * Ліміт стоїть в одному місці (реєстр функцій), а не в кожній функції, тож його тримає й функція, якої сьогодні
+     * ще немає. Тест перебирає всі функції реєстру з усіма комбінаціями аргументів із пулу (довгий текст, порожній
+     * текст, малі й великі числа) і вимагає, щоб жодна, окрім названих, не повернула текст довший за ліміт.
+     */
+    @Test
+    void noFunctionOtherThanTheCellValuePassersReturnsATextOverTheLimit() {
+        Workbook wb = new Workbook();
+        Sheet s = wb.addSheet("S");
+        s.setCell("A1", "_".repeat(40_000));
+        List<String> pool = List.of("[.A1]", "\"\"", "1", "50000");
+        List<String> formulas = new ArrayList<>();
+        for (String name : FunctionRegistry.names()) {
+            if (FunctionRegistry.returningCellValuesAsTheyAre().contains(name)) {
+                continue;
+            }
+            formulas.add(name + "()");
+            formulas.addAll(allCalls(name, pool, 4));
+        }
+        int row = 1;
+        for (String formula : formulas) {
+            String cell = "C" + row++;
+            s.setCell(cell, "=" + formula);
+            Value value = s.getValue(CellAddress.of(cell));
+            if (value instanceof TextValue text) {
+                assertThat(TextValue.length(text.value())).as(formula).isLessThanOrEqualTo(LIMIT);
+            }
+        }
+        assertThat(formulas).hasSizeGreaterThan(5000);
+    }
+
+    private static List<String> allCalls(String name, List<String> pool, int maxArity) {
+        List<String> calls = new ArrayList<>();
+        List<List<String>> level = List.of(List.of());
+        for (int arity = 1; arity <= maxArity; arity++) {
+            List<List<String>> next = new ArrayList<>();
+            for (List<String> prefix : level) {
+                for (String argument : pool) {
+                    List<String> extended = new ArrayList<>(prefix);
+                    extended.add(argument);
+                    next.add(extended);
+                    calls.add(name + "(" + String.join(";", extended) + ")");
+                }
+            }
+            level = next;
+        }
+        return calls;
+    }
+
+    @Test
+    void theFunctionsThatPassCellValuesOnAreExactlyIfIndexAndVlookupAndKeepALongTextOfACell() {
+        assertThat(FunctionRegistry.returningCellValuesAsTheyAre()).isEqualTo(Set.of("IF", "INDEX", "VLOOKUP"));
+        Workbook wb = new Workbook();
+        Sheet s = wb.addSheet("S");
+        s.setCell("A1", "_".repeat(40_000));
+        s.setCell("B1", "=IF(TRUE();[.A1];\"\")");
+        s.setCell("B2", "=INDEX([.A1:.A1];1)");
+        s.setCell("B3", "=VLOOKUP(\"_\";[.A1:.A1];1;FALSE())");
+        s.setCell("B4", "=[.A1]");
+        for (String cell : new String[] {"B1", "B2", "B4"}) {
+            assertThat(s.getValue(CellAddress.of(cell))).as(cell).isEqualTo(new TextValue("_".repeat(40_000)));
+        }
     }
 }

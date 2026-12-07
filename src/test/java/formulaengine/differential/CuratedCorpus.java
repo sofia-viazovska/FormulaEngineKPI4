@@ -51,7 +51,9 @@ final class CuratedCorpus {
                 "SUBSTITUTE(%s;\"e\";\"y\")", "EXACT(%s;\"text\")", "%s&\"!\"", "%s+1", "-%s", "%s=0", "%s=\"\"", "%s=TRUE()",
                 "%s<1", "IF(%s;1;2)", "AND(%s)", "OR(%s)", "ISBLANK(%s)", "ISERROR(%s)", "VLOOKUP(%s;[.A1:.C8];3;FALSE())",
                 "MATCH(%s;[.A1:.A8];0)", "COUNTIF([.A1:.A8];%s)", "SUMIF([.A1:.A8];%s;[.C1:.C8])", "AVERAGEIF([.A1:.A8];%s;[.C1:.C8])",
-                "RANK(%s;[.C1:.C8])", "LARGE([.A1:.A8];%s)", "INDEX([.C1:.C8];%s)", "SUM(INDEX([.A1:.A8];ROW_))"};
+                "RANK(%s;[.C1:.C8])", "LARGE([.A1:.A8];%s)", "INDEX([.C1:.C8];%s)", "SUM(INDEX([.A1:.A8];ROW_))",
+                "LARGE([.C1:.C8];%s)", "SMALL([.C1:.C8];%s)", "DATE(%s;1;1)", "DATE(2000;%s;1)", "DATE(2000;1;%s)", "SUMPRODUCT(%s)",
+                "SUMPRODUCT(%s;[.C1])", "FALSE()&%s", "SUMIF(%s;1)", "AVERAGEIF(%s;1)", "COUNTIF(%s;1)", "MIN(%s)", "MAX(%s)"};
         for (int row = 1; row <= kinds.length; row++) {
             for (String pattern : single) {
                 formulas.add("=" + pattern.replace("ROW_", String.valueOf(row)).replace("%s", "[.A" + row + "]"));
@@ -72,10 +74,33 @@ final class CuratedCorpus {
         formulas.add("=SMALL([.A1:.A8];1)");
         formulas.add("=RANK(5;[.A1:.A8])");
         formulas.add("=MATCH(\"text\";[.A1:.A8];0)");
+        // логічні клітинки в діапазоні сум: ми їх пропускаємо (як усі агрегати, DEV-57), LibreOffice читає як 1/0
+        formulas.add("=SUMIF([.C1:.C8];\"<=4\";[.A1:.A8])");
+        formulas.add("=AVERAGEIF([.C1:.C8];\">0\";[.A1:.A8])");
+        formulas.add("=SUMIF([.A1:.A8];\"<=2.5\")");
+        // текст, що не читається як число, і помилка-значення в одній формулі: ми повертаємо помилку лівого операнда (DEV-39), LibreOffice — правого
+        for (String operator : new String[] {"+", "-", "*", "/", "^"}) {
+            formulas.add("=[.A2]" + operator + "[.A7]");
+            formulas.add("=[.A7]" + operator + "[.A2]");
+        }
         // два джерела помилок у одній формулі: ми повертаємо ту, що зліва (діапазон з #DIV/0!), LibreOffice перевіряє номер k першим
         Map<String, String> expected = new LinkedHashMap<>();
         for (int row = 1; row <= kinds.length; row++) {
             expected.put("=LARGE([.A1:.A8];[.A" + row + "])", "DEV-39");
+        }
+        for (int row : new int[] {3, 6, 8}) { // k = 0, FALSE, -2.5: поза діапазоном, а не помилка типу (DEV-54)
+            expected.put("=LARGE([.C1:.C8];[.A" + row + "])", "DEV-54");
+            expected.put("=SMALL([.C1:.C8];[.A" + row + "])", "DEV-54");
+        }
+        for (int row : new int[] {1, 3, 5, 6}) { // рік 5, 0, TRUE (1), FALSE (0): двозначний рік LibreOffice, ми беремо буквально (DEV-62)
+            expected.put("=DATE([.A" + row + "];1;1)", "DEV-62");
+        }
+        for (int row : new int[] {1, 2, 3, 4, 5, 6, 8}) { // FALSE() у LibreOffice — число 0 (DEV-41)
+            expected.put("=FALSE()&[.A" + row + "]", "DEV-41");
+        }
+        for (String operator : new String[] {"+", "-", "*", "/", "^"}) {
+            expected.put("=[.A2]" + operator + "[.A7]", "DEV-39");
+            expected.put("=[.A7]" + operator + "[.A2]", "DEV-39");
         }
         return new Scenario("K0", data, formulas, expected);
     }
@@ -114,6 +139,8 @@ final class CuratedCorpus {
                 "=MATCH(\"apple\";[.B1:.B6];0)", "=MATCH(\"APPLE\";[.B1:.B6];0)", "=MATCH(\"zzz\";[.B1:.B6];0)", "=MATCH(2;[.A1:.C6];0)",
                 "=MATCH(2;[.A1:.A6];-1)", "=MATCH(-100;[.A1:.A6];-1)", "=MATCH(2;[.A1:.A6];2)", "=MATCH(2.5;[.A1:.A6];3)",
                 "=MATCH(100;[.A1:.A6];0.5)", "=MATCH(2;[.A1:.A6];-2)", "=MATCH(2.5;[.A1:.A6];-0.5)",
+                "=INDEX(5;1)", "=INDEX(5;1;1)", "=INDEX(\"a\";1)", "=MATCH(2;[.A1:.A6];0.9)", "=MATCH(2.5;[.A1:.A6];1.5)", "=MATCH(2.5;[.A1:.A6];-1.5)", "=MATCH(2;[.A1:.A6];-0.9)",
+                "=MATCH(2;[.A1:.A6];10)", "=MATCH(2;[.A1:.A6];-3)", "=MATCH(2;[.A1:.A6];1E300)",
                 "=LEFT(\"hello\";2147483647)", "=LEFT(\"hello\";2147483648)", "=RIGHT(\"hello\";2147483647)", "=RIGHT(\"hello\";2147483648)",
                 "=MID(\"hello\";2;2147483648)", "=MID(\"hello\";2147483648;1)", "=SUBSTITUTE(\"aaa\";\"a\";\"b\";2147483647)",
                 "=SUBSTITUTE(\"aaa\";\"a\";\"b\";2147483648)", "=LEFT(\"hello\";1E300)", "=MID(\"hello\";1E300;1)",
@@ -122,6 +149,29 @@ final class CuratedCorpus {
                 "=MID(\"hello\";2;-1)", "=MID(12345;2;2)", "=UPPER(\"abc\")", "=UPPER(\"héllo\")", "=UPPER(1.5)", "=LOWER(\"ABC\")", "=LOWER(\"ÀÉ\")",
                 "=UPPER([.A4])", "=LOWER(TRUE())", "=UPPER(TRUE())",
                 "=UPPER(\"ß\")", "=LOWER(\"İ\")", "=UPPER(\"ŉ\")", "=UPPER(\"ﬃ\")", "=LOWER(\"ΑΣ\")",
+                "=MOD(5;1E-301)", "=MOD(-5;1E-301)", "=MOD(5;1E-310)", "=+(-5)", "=+(0-3)", "=-(-5)",
+                "=1E10+1", "=1E10*1E10", "=1E10/3", "=9007199254740992+1", "=9007199254740993-1", "=9007199254740991+2", "=2^53+1", "=2^63", "=2^63+1",
+                "=2^64-1", "=9223372036854775807+0", "=9223372036854775807*1", "=-9223372036854775808-1", "=2147483647+1", "=2147483648*2", "=-2147483648-1",
+                "=INT(9223372036854775807)", "=INT(1E19)", "=INT(-1E19)", "=INT(9007199254740993)", "=ABS(-9223372036854775808)", "=ROUND(9223372036854775807;0)",
+                "=ROUND(1E10;-10)", "=ROUND(1E10+0.5;0)", "=ROUNDUP(9007199254740993;0)", "=ROUNDDOWN(1E19;-18)", "=SQRT(1E10)", "=SQRT(2^63)",
+                "=MOD(9223372036854775807;2)", "=MOD(9223372036854775808;2)", "=MOD(-9223372036854775808;3)", "=MOD(9223372036854775807;9223372036854775806)",
+                "=MOD(2^63;7)", "=MOD(2^53;3)", "=MOD(2^53+2;3)", "=MOD(1E10;3)", "=MOD(1E10+1;7)", "=MOD(-1E10;7)", "=MOD(7;1E10)", "=MOD(7;2^63)",
+                "=LEN(1E10)", "=LEN(2^53)", "=LEN(2^63)", "=LEN(9007199254740993)", "=LEN(0.1+0.2)", "=LEFT(1E10;3)", "=RIGHT(2^53;3)",
+                "=LEFT(\"hello\";9223372036854775807)", "=LEFT(\"hello\";9223372036854775808)", "=MID(\"hello\";1;9223372036854775807)",
+                "=REPT(\"a\";9223372036854775807)", "=REPT(\"a\";2147483648)", "=REPT(\"\";9223372036854775807)", "=REPT(\"a\";32767)", "=REPT(\"a\";32768)",
+                "=LEN(REPT(\"a\";32767))", "=LEN(REPT(\"ab\";16383))", "=LEN(REPT(\"ab\";16384))",
+                "=FIND(\"a\";\"abc\";2147483648)", "=FIND(\"a\";\"abc\";9223372036854775807)", "=SUBSTITUTE(\"aaa\";\"a\";\"b\";9223372036854775807)",
+                "=LARGE([.A1:.A6];9223372036854775807)", "=SMALL([.A1:.A6];2147483648)", "=INDEX([.A1:.A6];2147483648)", "=INDEX([.A1:.A6];9223372036854775807)",
+                "=INDEX([.A1:.A6];1;2147483648)", "=VLOOKUP(2;[.A1:.C6];2147483648)", "=VLOOKUP(2;[.A1:.C6];9223372036854775807)",
+                "=RANK(2;[.A1:.A6];9223372036854775807)", "=ROUND(2.5;9223372036854775807)", "=ROUND(2.5;-9223372036854775808)",
+                "=SUM(9007199254740992;1;1)", "=SUM(1;9007199254740992;1)", "=SUM(1E308;1E308)", "=SUM(-1E308;-1E308)", "=PRODUCT(2^32;2^32;2^31)",
+                "=AVERAGE(9007199254740992;1)", "=MAX(9223372036854775807;9223372036854775806)", "=MIN(-9223372036854775808;-9223372036854775807)",
+                "=[.A1]+[.XFD1048576]", "=[.XFD1048576]", "=[.XFD1]+1", "=[.A1048576]+1", "=SUM([.XFD1048576:.XFD1048576])", "=SUM([.XFD1:.XFD1048576])",
+                "=COUNTA([.XFD1:.XFD1048576])", "=COUNTA([.A1048576:.XFD1048576])", "=SUM([.A1048576:.A1048576])", "=SUM([.XFD1:.XFD1])", "=COUNTA([.A1:.XFD1])",
+                "=INDEX([.XFC1:.XFD1048576];1048576;2)", "=INDEX([.XFC1:.XFD1048576];1048577;1)",
+                "=INDEX([.XFC1:.XFD1048576];1;3)", "=MATCH(1;[.A1:.A1048576];0)", "=MATCH(1;[.XFD1:.XFD1048576];0)", "=VLOOKUP(1;[.A1:.XFD2];16384;0)",
+                "=VLOOKUP(1;[.A1:.XFD2];16385;0)", "=SUMIF([.A1:.A1048576];1)", "=COUNTIF([.XFC1:.XFD1048576];1)", "=SUMIF([.A1:.A6];1;[.A1048570:.A1048576])",
+                "=SUMIF([.A1:.A6];1;[.XFD1048576])",
                 "=MOD(3000000000000008;3)", "=MOD(1000000000000001;2)", "=MOD(9007199254740991;7)", "=MOD(1E20;3)", "=MOD(1E308;1E-10)",
                 "=PRODUCT([.A1:.A3])", "=PRODUCT(2;3;4)", "=PRODUCT([.A1:.A3];2)", "=MEDIAN([.A1:.A6])", "=MEDIAN(1;2;3;4)", "=MEDIAN(5;1;3)",
                 "=LARGE([.A1:.A6];1)", "=LARGE([.A1:.A6];2)", "=LARGE([.A1:.A6];100)", "=LARGE([.A1:.A6];0)", "=SMALL([.A1:.A6];1)",
@@ -157,6 +207,9 @@ final class CuratedCorpus {
     /** Формули, де LibreOffice свідомо дає інший результат, з номерами відхилень у docs/deviations.md. */
     private static final Map<String, String> EXPECTED = Map.ofEntries(
             Map.entry("=ISERROR(NOSUCH(1))", "DEV-10"),
+            Map.entry("=INDEX(5;1)", "DEV-75"),
+            Map.entry("=INDEX(5;1;1)", "DEV-75"),
+            Map.entry("=INDEX(\"a\";1)", "DEV-75"),
             Map.entry("=SUM(\"5\";2)", "DEV-40"),
             Map.entry("=MAX(\"3\";2)", "DEV-40"),
             Map.entry("=AND(\"TRUE\";1)", "DEV-41"),
@@ -217,5 +270,20 @@ final class CuratedCorpus {
             Map.entry("=ROUND(2.5;-40000)", "DEV-70"),
             Map.entry("=ROUNDUP(2.5;1E10)", "DEV-70"),
             Map.entry("=ROUNDDOWN(2.5;-1E300)", "DEV-70"),
+            Map.entry("=LEN(2^53)", "DEV-42"),
+            Map.entry("=LEN(2^63)", "DEV-42"),
+            Map.entry("=LEN(9007199254740993)", "DEV-42"),
+            Map.entry("=RIGHT(2^53;3)", "DEV-42"),
+            Map.entry("=REPT(\"a\";32768)", "DEV-59"),
+            Map.entry("=LEN(REPT(\"ab\";16384))", "DEV-59"),
+            Map.entry("=REPT(\"\";9223372036854775807)", "DEV-74"),
+            Map.entry("=LARGE([.A1:.A6];9223372036854775807)", "DEV-74"),
+            Map.entry("=SMALL([.A1:.A6];2147483648)", "DEV-74"),
+            Map.entry("=INDEX([.A1:.A6];2147483648)", "DEV-74"),
+            Map.entry("=INDEX([.A1:.A6];9223372036854775807)", "DEV-74"),
+            Map.entry("=INDEX([.A1:.A6];1;2147483648)", "DEV-74"),
+            Map.entry("=VLOOKUP(2;[.A1:.C6];2147483648)", "DEV-74"),
+            Map.entry("=VLOOKUP(2;[.A1:.C6];9223372036854775807)", "DEV-74"),
+            Map.entry("=VLOOKUP(1;[.A1:.XFD2];16385;0)", "DEV-56"),
             Map.entry("=SMALL([.A1:.A6];100)", "DEV-54"));
 }

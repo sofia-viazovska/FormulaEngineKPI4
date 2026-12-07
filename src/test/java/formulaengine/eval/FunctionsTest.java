@@ -367,6 +367,30 @@ class FunctionsTest {
     }
 
     @Test
+    void logicalCellsInTheSumRangeAreSkippedByBothConditionalAggregates() {
+        // DEV-57: діапазон сум пропускає TRUE/FALSE, хоча в критерії логічна клітинка — це 1/0 (DEV-37)
+        MapBook book = new MapBook().put("A1", 1).put("A2", 1).put("A3", 1).put("A4", 1)
+                .put("C1", 10).put("C2", true).put("C3", false).put("C4", 20);
+        assertThat(eval("SUMIF([.A1:.A4];1;[.C1:.C4])", book)).as("10 + 20, TRUE і FALSE пропущено").isEqualTo("30");
+        assertThat(eval("AVERAGEIF([.A1:.A4];1;[.C1:.C4])", book)).as("(10 + 20) / 2: логічні не в знаменнику").isEqualTo("15");
+        MapBook onlyLogical = new MapBook().put("A1", 1).put("C1", true);
+        assertThat(eval("SUMIF([.A1];1;[.C1])", onlyLogical)).as("немає чисел для суми").isEqualTo("0");
+        assertThat(eval("AVERAGEIF([.A1];1;[.C1])", onlyLogical)).as("немає чисел для середнього").isEqualTo("#DIV/0!");
+    }
+
+    @Test
+    void trimRemovesOnlyTheSpaceCharacterAndKeepsTabsNewlinesAndOtherWhitespace() {
+        // DEV-52: як у LibreOffice, TRIM знає лише U+0020
+        MapBook book = new MapBook().put("A1", "\ta\t").put("A2", "\na\n").put("A3", "\u00A0a\u00A0")
+                .put("A4", "\u2003a\u2003").put("A5", " \t a \t ");
+        assertThat(eval("LEN(TRIM([.A1]))", book)).as("табуляція").isEqualTo("3");
+        assertThat(eval("LEN(TRIM([.A2]))", book)).as("новий рядок").isEqualTo("3");
+        assertThat(eval("LEN(TRIM([.A3]))", book)).as("нерозривний пробіл").isEqualTo("3");
+        assertThat(eval("LEN(TRIM([.A4]))", book)).as("U+2003").isEqualTo("3");
+        assertThat(eval("LEN(TRIM([.A5]))", book)).as("звичайні пробіли навколо зникають, табуляції лишаються").isEqualTo("5");
+    }
+
+    @Test
     void sumIfCriterionKindsAgainstNumbersAndZero() {
         MapBook book = new MapBook().put("A1", 0).put("A2", 5).put("A3", 1).put("A4", true)
                 .put("C1", 7).put("C2", 8).put("C3", 9).put("C4", 11);

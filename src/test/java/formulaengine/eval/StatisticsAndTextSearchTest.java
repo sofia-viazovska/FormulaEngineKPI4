@@ -98,6 +98,10 @@ class StatisticsAndTextSearchTest {
             FIND("";"abc")             | 1
             FIND("";"abc";2)           | 2
             FIND("a";"😀a")            | 2
+            FIND("a";"😀a";2)          | 2
+            FIND("a";"😀a";3)          | #VALUE!
+            FIND("b";"😀ab";3)         | 3
+            FIND("a";"😀aa";3)         | 3
             FIND("c";"abc";3)          | 3
             FIND("";"abc";3)           | 3
             FIND("";"abc";4)           | #VALUE!
@@ -105,6 +109,7 @@ class StatisticsAndTextSearchTest {
             FIND("a";"abc";4)          | #VALUE!
             FIND("a";"abc";0)          | #VALUE!
             FIND(2;12345)              | 2
+            FIND(7;"ab7")              | 3
             FIND("a")                  | #VALUE!
             FIND(1/0;"a")              | #DIV/0!
             """)
@@ -148,6 +153,9 @@ class StatisticsAndTextSearchTest {
             EXACT("a";"a")               | TRUE
             EXACT("a";"A")               | FALSE
             EXACT(1;"1")                 | TRUE
+            EXACT("1";1)                 | TRUE
+            EXACT("1.5";1.5)             | TRUE
+            EXACT("a";2)                 | FALSE
             EXACT("";"")                 | TRUE
             EXACT("a ";"a")              | FALSE
             EXACT(1/0;"a")               | #DIV/0!

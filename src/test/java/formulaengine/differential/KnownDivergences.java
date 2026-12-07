@@ -5,6 +5,7 @@ import formulaengine.value.ErrorCode;
 import formulaengine.value.ErrorValue;
 import formulaengine.value.LogicalValue;
 import formulaengine.value.TextValue;
+import formulaengine.value.Value;
 import java.math.BigDecimal;
 import java.math.MathContext;
 import java.util.LinkedHashSet;
@@ -46,7 +47,7 @@ final class KnownDivergences {
             return Optional.of("DEV-36");
         }
         String closure = closure(mismatch);
-        if (readsLogicalCell(mismatch)) {
+        if (readsLogicalCell(mismatch) && logicalCellsAsNumbersAgree(mismatch)) {
             // клітинка з логічним значенням: у LibreOffice це число 1/0 з форматом (DEV-41, DEV-45, DEV-57)
             if (mismatch.ours() instanceof TextValue) {
                 return Optional.of("DEV-41");
@@ -78,6 +79,26 @@ final class KnownDivergences {
             return Optional.of("DEV-42");
         }
         return Optional.empty();
+    }
+
+    /**
+     * Перевірка, а не віра: DEV-57 каже, що LibreOffice читає логічну клітинку як число 1/0 скрізь. Тому розбіжність
+     * пояснена цим відхиленням лише тоді, коли наш рушій, отримавши замість {@code TRUE}/{@code FALSE} числа 1/0, дає
+     * те саме, що LibreOffice. Інакше розбіжність має інше походження й лишається непоясненою.
+     */
+    private static boolean logicalCellsAsNumbersAgree(DifferentialTest.Mismatch mismatch) {
+        Map<String, String> data = new java.util.LinkedHashMap<>();
+        mismatch.scenario().data().forEach((address, input) -> data.put(address, switch (input) {
+            case "=TRUE()", "=1=1" -> "1";
+            case "=FALSE()" -> "0";
+            default -> input;
+        }));
+        Scenario substituted = new Scenario(mismatch.scenario().name(), data, mismatch.scenario().formulas());
+        Value mine = DifferentialTest.ourBook(substituted, false).sheet(substituted.name()).getValue(mismatch.address());
+        if (mine instanceof formulaengine.value.NumberValue number && mismatch.theirs() instanceof Observed.Bool bool) {
+            return Math.abs(number.value() - bool.number()) <= 1e-13 * Math.max(1.0, Math.abs(bool.number())); // число, оформлене як логічне
+        }
+        return DifferentialTest.agree(mine, mismatch.theirs());
     }
 
     private static final Pattern CELLS = Pattern.compile("\\[\\.([A-Z])(\\d+)(?::\\.([A-Z])(\\d+))?\\]");

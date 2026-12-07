@@ -32,8 +32,10 @@ class DifferentialTest {
 
     private static final Path WORK = Path.of("target", "differential");
     private static final String REQUIRE_PROPERTY = "formulaengine.requireLibreOffice";
+    private static final String ANY_VERSION_PROPERTY = "formulaengine.differential.anyVersion";
+    private static final String REFERENCE_VERSION = "LibreOffice 26.8.";
 
-    private static Workbook ourBook(Scenario scenario, boolean viaEdits) {
+    static Workbook ourBook(Scenario scenario, boolean viaEdits) {
         Workbook book = new Workbook();
         Sheet sheet = book.addSheet(scenario.name());
         if (viaEdits) {
@@ -123,6 +125,18 @@ class DifferentialTest {
             System.err.println("WARNING: " + warning + ". Run with -D" + REQUIRE_PROPERTY + "=true to make this a failure.");
         }
         assumeTrue(libreOffice.isPresent(), "LibreOffice is not installed (set FORMULAENGINE_SOFFICE)");
+        // очікування й усі відхилення в docs/deviations.md зняті на LibreOffice 26.8.x; інша версія поводиться інакше
+        // (наприклад, MATCH з типом за межами −1…1), тож її розбіжності не означають помилку рушія
+        String version = libreOffice.get().version();
+        if (!version.contains(REFERENCE_VERSION) && !Boolean.getBoolean(ANY_VERSION_PROPERTY)) {
+            String message = "the differential expectations were taken on " + REFERENCE_VERSION + "x, but this is " + version
+                    + " (run with -D" + ANY_VERSION_PROPERTY + "=true to compare anyway)";
+            if (Boolean.getBoolean(REQUIRE_PROPERTY)) {
+                fail(message);
+            }
+            System.err.println("WARNING: " + message + ": the differential tests are skipped");
+            assumeTrue(false, message);
+        }
         Files.createDirectories(WORK);
         // кожен запуск — у власній теці: паралельні тести й повторні запуски не псують файли одне одного
         Path runDirectory = Files.createTempDirectory(WORK, title + "-");
@@ -139,7 +153,7 @@ class DifferentialTest {
                 unexplained.add(mismatch);
             }
         }
-        StringBuilder report = new StringBuilder(title + ": " + total + " formulas, " + mismatches.size() + " differences, "
+        StringBuilder report = new StringBuilder("Reference: " + libreOffice.get().version() + "\n" + title + ": " + total + " formulas, " + mismatches.size() + " differences, "
                 + unexplained.size() + " unexplained\n");
         byDeviation.forEach((id, list) -> report.append("  ").append(id).append(": ").append(list.size()).append('\n'));
         for (Mismatch mismatch : unexplained) {

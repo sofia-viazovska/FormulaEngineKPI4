@@ -27,6 +27,13 @@ class CellAddressTest {
         assertThatThrownBy(() -> CellAddress.of(text)).isInstanceOf(IllegalArgumentException.class);
     }
 
+    @Test
+    void aRowBeyondTheGridIsRejectedWhileTheTextIsBeingReadNotBySomeLaterCheck() {
+        assertThatThrownBy(() -> CellAddress.of("A1048577")).hasMessage("row out of range: A1048577");
+        assertThatThrownBy(() -> CellAddress.of("A4294967301")).hasMessage("row out of range: A4294967301");
+        assertThat(CellAddress.of("A1048576").row()).isEqualTo(1_048_576);
+    }
+
     // DEV-02: Межі сітки
     @Test
     void constructorChecksBounds() {

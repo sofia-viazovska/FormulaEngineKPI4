@@ -56,6 +56,21 @@ final class LibreOffice {
         this.executable = executable;
     }
 
+    /** Версія LibreOffice, на якій зняті очікування (перший рядок виводу {@code --version}); потрапляє у звіт кожного прогону. */
+    String version() {
+        try {
+            Process process = new ProcessBuilder(executable, "--version").redirectErrorStream(true).start();
+            String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+            process.waitFor(30, TimeUnit.SECONDS);
+            return output.lines().findFirst().orElse("unknown version").trim();
+        } catch (IOException e) {
+            return "unknown version";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            return "unknown version";
+        }
+    }
+
     /** Знаходить LibreOffice: змінна {@code FORMULAENGINE_SOFFICE}, потім типові місця й PATH. */
     static Optional<LibreOffice> locate() {
         List<String> candidates = new ArrayList<>();
