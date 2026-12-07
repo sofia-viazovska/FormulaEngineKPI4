@@ -339,6 +339,29 @@ class UndoRedoTest {
         assertThatThrownBy(() -> book.setListenerFailureHandler(null)).isInstanceOf(NullPointerException.class);
     }
 
+    /** Якщо збій слухача розкидає й обробник збоїв, подія, що стояла в черзі, не дістається наступній мутації. */
+    @Test
+    void anEventLeftInTheQueueByAThrowingFailureHandlerIsDroppedNotRedelivered() {
+        List<ChangeSet> received = new ArrayList<>();
+        boolean[] first = {true};
+        book.setListenerFailureHandler(failure -> {
+            throw failure;
+        });
+        book.subscribe(changes -> {
+            if (first[0]) {
+                first[0] = false;
+                s.setCell("A2", "2"); // породжує подію, що стає в чергу за поточною
+                throw new IllegalStateException("bad listener");
+            }
+        });
+        book.subscribe(received::add);
+        assertThatThrownBy(() -> s.setCell("A1", "1")).isInstanceOf(IllegalStateException.class);
+        received.clear();
+        assertThat(s.setCell("A3", "3").isAccepted()).isTrue();
+        assertThat(received).hasSize(1);
+        assertThat(received.get(0).toString()).contains("A3").doesNotContain("A2");
+    }
+
     /** Без обробника збій слухача не губиться мовчки: книга пише його в журнал з рівнем WARNING. */
     @Test
     void aFailingListenerWithoutAHandlerIsLoggedAsAWarning() {

@@ -143,6 +143,7 @@ class DifferentialTest {
         Map<String, Map<String, Observed>> reference = libreOffice.get().evaluate(scenarios, runDirectory);
         List<Mismatch> mismatches = compare(scenarios, reference, viaEdits);
         int total = scenarios.stream().mapToInt(s -> s.formulas().size()).sum();
+        System.err.println("DIFFERENTIAL " + title + ": " + total + " formulas compared with LibreOffice " + version);
         Map<String, List<Mismatch>> byDeviation = new TreeMap<>();
         List<Mismatch> unexplained = new ArrayList<>();
         for (Mismatch mismatch : mismatches) {
