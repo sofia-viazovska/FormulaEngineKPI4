@@ -64,7 +64,8 @@ final class KnownDivergences {
         }
         // DEV-46: LibreOffice розрізняє регістр у порівнянні тексту
         if (mismatch.ours() instanceof LogicalValue && mismatch.theirs() instanceof Observed.Bool
-                && (closure.contains("UPPER(") || closure.contains("LOWER("))) {
+                && (closure.contains("UPPER(") || closure.contains("LOWER("))
+                && (closure.contains("=") || closure.contains("<") || closure.contains(">"))) { // лише порівняння тексту, а не будь-який логічний результат
             return Optional.of("DEV-46");
         }
         // DEV-42: число як текст — ми пишемо найкоротший запис, що читається назад, LibreOffice округлює до 15 цифр

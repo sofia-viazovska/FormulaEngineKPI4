@@ -1,5 +1,6 @@
 package formulaengine.value;
 
+import java.util.Locale;
 import java.util.OptionalInt;
 
 /**
@@ -29,10 +30,32 @@ public final class Comparison {
         }
         return switch (a) {
             case NumberValue n -> Double.compare(n.value(), ((NumberValue) b).value());
-            case TextValue t -> t.value().compareToIgnoreCase(((TextValue) b).value());
+            case TextValue t -> compareText(t.value(), ((TextValue) b).value());
             case LogicalValue l -> Boolean.compare(l.value(), ((LogicalValue) b).value());
             default -> throw new IllegalArgumentException("cannot compare " + a);
         };
+    }
+
+    /**
+     * Текст без урахування регістру: обидва рядки зводяться до нижнього регістру тим самим правилом, що й {@code LOWER}
+     * ({@code Locale.ROOT}, повне відображення Unicode), тож {@code "İ"="i"} — FALSE, як і {@code LOWER("İ")="i"}; потім порівнюються
+     * кодові точки (DEV-46, DEV-64).
+     */
+    private static int compareText(String a, String b) {
+        String x = a.toLowerCase(Locale.ROOT);
+        String y = b.toLowerCase(Locale.ROOT);
+        int i = 0;
+        int j = 0;
+        while (i < x.length() && j < y.length()) {
+            int cx = x.codePointAt(i);
+            int cy = y.codePointAt(j);
+            if (cx != cy) {
+                return Integer.compare(cx, cy);
+            }
+            i += Character.charCount(cx);
+            j += Character.charCount(cy);
+        }
+        return Boolean.compare(i < x.length(), j < y.length());
     }
 
     /** Порівняння лише значень одного типу (Number з Number, Text з Text, Logical з Logical); інакше порожньо. */

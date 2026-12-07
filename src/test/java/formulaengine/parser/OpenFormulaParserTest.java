@@ -100,6 +100,7 @@ class OpenFormulaParserTest {
         assertThat(error("1E999").position()).isZero();
         assertThat(error("1.").position()).isEqualTo(1);
         assertThat(error("1.2.3").position()).isEqualTo(3);
+        assertThat(error("1.e3").position()).isEqualTo(1); // точка без цифр після неї не належить числу (5.3)
         assertThat(error("2E").position()).isEqualTo(1); // E без цифр — це ім'я без дужок
     }
 

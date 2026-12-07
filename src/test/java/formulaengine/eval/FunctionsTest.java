@@ -636,4 +636,38 @@ class FunctionsTest {
         assertThat(eval("INT(\"TRUE\")")).isEqualTo("#VALUE!");
         assertThat(eval("ABS(\"TRUE\")")).isEqualTo("#VALUE!");
     }
+
+    // DEV-46, DEV-64 (R8-F3, R8-F4): регістронезалежне порівняння узгоджене з LOWER і впорядковує за кодовими точками
+    @Test
+    void caseInsensitiveComparisonUsesTheSameFoldingAsLowerAndOrdersByCodePoints() {
+        assertThat(eval("\"İ\"=\"i\"")).as("LOWER(\"İ\") — два символи, не i").isEqualTo("FALSE");
+        assertThat(eval("LOWER(\"İ\")=\"i\"")).isEqualTo("FALSE");
+        assertThat(eval("\"É\"=\"é\"")).isEqualTo("TRUE");
+        assertThat(eval("\"abc\"=\"ABC\"")).isEqualTo("TRUE");
+        assertThat(eval("\"😀\"<\"\uFFFD\"")).as("U+1F600 > U+FFFD за кодовими точками (DEV-64)").isEqualTo("FALSE");
+        assertThat(eval("\"😀\"<\"😁\"")).isEqualTo("TRUE");
+        assertThat(eval("\"ab\"<\"abc\"")).isEqualTo("TRUE");
+        assertThat(eval("\"abc\"<\"ab\"")).isEqualTo("FALSE");
+        assertThat(eval("\"\"<\"a\"")).isEqualTo("TRUE");
+    }
+
+    // DEV-77: число як текст: пороги наукового запису відрізняються від LibreOffice
+    @Test
+    void numbersAsTextSwitchToScientificNotationAtTheDev07Thresholds() {
+        assertThat(eval("LEN(1.5E-8)")).isEqualTo("6");
+        assertThat(eval("LEN(1E-7)")).isEqualTo("9");
+        assertThat(eval("1E20&\"\"")).isEqualTo("\"100000000000000000000\"");
+        assertThat(eval("1E21&\"\"")).isEqualTo("\"1E21\"");
+        assertThat(eval("123456789012345678&\"\"")).isEqualTo("\"123456789012345680\"");
+    }
+
+    // DEV-78: критерій-число не збігається з текстом-числом, а "<>" рахує його
+    @Test
+    void aNumericCriterionDoesNotMatchANumberLikeTextCellButNotEqualCountsIt() {
+        MapBook book = MapBook.cells("A1", 10, "A2", "10");
+        assertThat(eval("COUNTIF([.A1:.A2];10)", book)).isEqualTo("1");
+        assertThat(eval("COUNTIF([.A1:.A2];\"10\")", book)).isEqualTo("1");
+        assertThat(eval("COUNTIF([.A1:.A2];\"=10\")", book)).isEqualTo("1");
+        assertThat(eval("COUNTIF([.A1:.A2];\"<>10\")", book)).isEqualTo("1");
+    }
 }
