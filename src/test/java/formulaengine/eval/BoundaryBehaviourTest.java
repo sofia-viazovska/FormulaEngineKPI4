@@ -446,7 +446,8 @@ class BoundaryBehaviourTest {
     @Test
     void fractionalPositionsAreRoundedDownBeforeTheRangeIsChecked() {
         MapBook book = data();
-        assertThat(eval("LARGE([.A1:.A3];3.5)", book)).as("K = 3,5 це 3: найменше з трьох").isEqualTo("1");
+        assertThat(eval("LARGE([.A1:.A3];2.5)", book)).as("K = 2,5 для LARGE округлюється вгору, як у LibreOffice: третя, найменша з трьох").isEqualTo("1");
+        assertThat(eval("LARGE([.A1:.A3];3.5)", book)).as("K = 3,5 для LARGE це 4: поза діапазоном").isEqualTo("#NUM!");
         assertThat(eval("SMALL([.A1:.A3];3.5)", book)).isEqualTo("3");
         assertThat(eval("VLOOKUP(2;[.A1:.C3];3.9;FALSE())", book)).as("стовпець 3,9 це третій").isEqualTo("20");
         assertThat(eval("FIND(\"c\";\"abc\";3.5)")).as("початок 3,5 це 3").isEqualTo("3");

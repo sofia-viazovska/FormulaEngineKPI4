@@ -49,7 +49,7 @@ final class Lookup {
         if (!(columnValue instanceof NumberValue columnNumber)) {
             return Results.of(columnValue);
         }
-        double column = Math.floor(columnNumber.value());
+        double column = LibreRounding.approxFloor(columnNumber.value());
         if (column < 1) {
             return Results.error(ErrorValue.VALUE);
         }
@@ -83,20 +83,27 @@ final class Lookup {
         if (!(rowValue instanceof NumberValue rowNumber)) {
             return Results.of(rowValue);
         }
-        double row = Math.floor(rowNumber.value());
+        double row = LibreRounding.approxFloor(rowNumber.value());
         double column = 1;
         if (args.size() == 3) {
             Value columnValue = Conversions.toNumber(ctx.scalarOf(args.get(2)));
             if (!(columnValue instanceof NumberValue columnNumber)) {
                 return Results.of(columnValue);
             }
-            column = Math.floor(columnNumber.value());
+            column = LibreRounding.approxFloor(columnNumber.value());
         } else if (range.height() == 1) {
             column = row;
             row = 1;
         } else if (range.width() > 1) {
             // без стовпця у двовимірному діапазоні результат — ціла стрічка, тобто масив, якого ми не підтримуємо
             return Results.error(ErrorValue.VALUE);
+        }
+        // нуль означає «увесь рядок (стовпець)»: коли в ньому одна клітинка, це й є результат (DEV-61); довших — масив, якого немає
+        if (row == 0 && range.height() == 1) {
+            row = 1;
+        }
+        if (column == 0 && range.width() == 1) {
+            column = 1;
         }
         if (row < 1 || column < 1) {
             return Results.error(ErrorValue.VALUE);

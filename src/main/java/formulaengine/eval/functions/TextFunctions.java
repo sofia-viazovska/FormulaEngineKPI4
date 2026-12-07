@@ -34,7 +34,7 @@ final class TextFunctions {
             if (!(l instanceof NumberValue ln)) {
                 return Results.of(l);
             }
-            length = Math.floor(ln.value());
+            length = LibreRounding.approxFloor(ln.value());
         }
         if (length < 0 || length > MAX_COUNT) {
             return Results.error(formulaengine.value.ErrorValue.VALUE);
@@ -73,7 +73,7 @@ final class TextFunctions {
             if (!(l instanceof NumberValue ln)) {
                 return Results.of(l);
             }
-            length = Math.floor(ln.value());
+            length = LibreRounding.approxFloor(ln.value());
         }
         if (length < 0 || length > MAX_COUNT) {
             return Results.error(formulaengine.value.ErrorValue.VALUE);
@@ -99,7 +99,7 @@ final class TextFunctions {
             if (!(v instanceof NumberValue n)) {
                 return Results.of(v);
             }
-            numbers[i] = Math.floor(n.value());
+            numbers[i] = LibreRounding.approxFloor(n.value());
         }
         if (numbers[0] < 1 || numbers[1] < 0 || numbers[0] > MAX_COUNT || numbers[1] > MAX_COUNT) {
             return Results.error(formulaengine.value.ErrorValue.VALUE);
@@ -165,7 +165,7 @@ final class TextFunctions {
             if (!(n instanceof NumberValue number)) {
                 return Results.of(n);
             }
-            instance = Math.floor(number.value());
+            instance = LibreRounding.approxFloor(number.value());
             if (instance < 1 || instance > MAX_COUNT) {
                 return Results.error(formulaengine.value.ErrorValue.VALUE);
             }
@@ -223,7 +223,7 @@ final class TextFunctions {
         if (!(times instanceof NumberValue n)) {
             return Results.of(times);
         }
-        double count = Math.floor(n.value());
+        double count = LibreRounding.approxFloor(n.value());
         if (count < 0 || !TextValue.fits((long) Math.min(count, Integer.MAX_VALUE) * TextValue.length(t.value()))) {
             return Results.error(formulaengine.value.ErrorValue.VALUE);
         }

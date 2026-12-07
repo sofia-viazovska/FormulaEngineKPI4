@@ -670,4 +670,50 @@ class FunctionsTest {
         assertThat(eval("COUNTIF([.A1:.A2];\"=10\")", book)).isEqualTo("1");
         assertThat(eval("COUNTIF([.A1:.A2];\"<>10\")", book)).isEqualTo("1");
     }
+    // DEV-51: дробові індекси й лічильники округлюються як у LibreOffice (approxFloor; LARGE — approxCeil)
+    @Test
+    void fractionalIndexesAndCountsFollowTheLibreOfficeApproximateFloor() {
+        MapBook book = MapBook.cells("A1", 10, "A2", 20, "A3", 30);
+        assertThat(eval("LEFT(\"abc\";1.9999999999999998)", book)).isEqualTo("\"ab\"");
+        assertThat(eval("RIGHT(\"abc\";2.9999999999999996)", book)).isEqualTo("\"abc\"");
+        assertThat(eval("LEFT(\"abc\";0.9999999999999999)", book)).isEqualTo("\"a\"");
+        assertThat(eval("MID(\"abcd\";2;1.9999999999999998)", book)).isEqualTo("\"bc\"");
+        assertThat(eval("REPT(\"a\";2.9999999999999996)", book)).isEqualTo("\"aaa\"");
+        assertThat(eval("SUBSTITUTE(\"bbb\";\"b\";\"x\";1.9999999999999998)", book)).isEqualTo("\"bxb\"");
+        assertThat(eval("INDEX([.A1:.A3];1.9999999999999998)", book)).isEqualTo("20");
+        assertThat(eval("INDEX([.A1:.A3];0.9999999999999999)", book)).isEqualTo("10");
+        assertThat(eval("SMALL([.A1:.A3];1.9999999999999998)", book)).isEqualTo("20");
+        assertThat(eval("SMALL([.A1:.A3];2.5)", book)).isEqualTo("20");
+        assertThat(eval("LARGE([.A1:.A3];1.5)", book)).isEqualTo("20");
+        assertThat(eval("LARGE([.A1:.A3];0.5)", book)).isEqualTo("30");
+        assertThat(eval("LARGE([.A1:.A3];2.5)", book)).isEqualTo("10");
+        assertThat(eval("LARGE([.A1:.A3];3.5)", book)).isEqualTo("#NUM!");
+        assertThat(eval("FIND(\"b\";\"abcb\";2.9999999999999996)", book)).isEqualTo("2"); // FIND відкидає дробову частину без поправки на шум
+    }
+
+    // DEV-61: нуль як «увесь рядок (стовпець)» з однієї клітинки дає її значення, як у LibreOffice
+    @Test
+    void indexWithZeroOverASingleCellRowOrColumnReturnsThatCell() {
+        MapBook book = MapBook.cells("A1", 10, "A2", 20, "B1", 30);
+        assertThat(eval("INDEX([.A1:.A1];0)", book)).isEqualTo("10");
+        assertThat(eval("INDEX([.A1:.A1];0;0)", book)).isEqualTo("10");
+        assertThat(eval("INDEX([.A1:.A1];1E-308)", book)).isEqualTo("10");
+        assertThat(eval("INDEX([.A1:.A2];1;0)", book)).isEqualTo("10");
+        assertThat(eval("INDEX([.A1:.B1];0;1)", book)).isEqualTo("10");
+        assertThat(eval("INDEX([.A1:.A2];0;1)", book)).isEqualTo("#VALUE!");
+        assertThat(eval("INDEX([.A1:.B1];1;0)", book)).isEqualTo("#VALUE!");
+        assertThat(eval("INDEX([.A1:.A2];0)", book)).isEqualTo("#VALUE!");
+    }
+
+    // DEV-47: пошук і критерії теж порівнюють числа точно (LibreOffice — наближено)
+    @Test
+    void numbersInLookupsAndCriteriaAreComparedExactlyNotApproximately() {
+        MapBook book = MapBook.cells("A1", 0.1 + 0.2, "A2", 5, "B1", 1, "B2", 2);
+        assertThat(eval("MATCH(0.3;[.A1:.A2];0)", book)).isEqualTo("#N/A");
+        assertThat(eval("VLOOKUP(0.3;[.A1:.B2];2;FALSE())", book)).isEqualTo("#N/A");
+        assertThat(eval("COUNTIF([.A1:.A2];0.3)", book)).isEqualTo("0");
+        assertThat(eval("COUNTIF([.A1:.A2];\"<=0.3\")", book)).isEqualTo("0");
+        assertThat(eval("SUMIF([.A1:.A2];0.3;[.B1:.B2])", book)).isEqualTo("0");
+        assertThat(eval("COUNTIF([.A1:.A2];0.30000000000000004)", book)).isEqualTo("1");
+    }
 }

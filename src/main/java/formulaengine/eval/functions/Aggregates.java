@@ -93,7 +93,7 @@ final class Aggregates {
         if (!(k instanceof NumberValue position)) {
             return Results.of(k);
         }
-        double rank = Math.floor(position.value());
+        double rank = fromTop ? LibreRounding.approxCeil(position.value()) : LibreRounding.approxFloor(position.value());
         if (rank < 1 || rank > sequence.numbers.size()) {
             return Results.error(ErrorValue.NUM);
         }

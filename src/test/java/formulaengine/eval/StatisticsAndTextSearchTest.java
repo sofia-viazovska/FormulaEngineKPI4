@@ -46,7 +46,7 @@ class StatisticsAndTextSearchTest {
             LARGE([.A1:.A5];5)         | #NUM!
             LARGE([.A1:.A5];0)         | #NUM!
             LARGE([.A1:.A5];-1)        | #NUM!
-            LARGE([.A1:.A5];1.9)       | 5
+            LARGE([.A1:.A5];1.9)       | 4
             SMALL([.A1:.A5];1)         | 1
             SMALL([.A1:.A5];2)         | 2
             SMALL([.A1:.A5];4)         | 5
