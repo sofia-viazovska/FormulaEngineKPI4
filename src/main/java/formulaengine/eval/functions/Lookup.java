@@ -128,7 +128,13 @@ final class Lookup {
             if (!(typeValue instanceof NumberValue typeNumber)) {
                 return Results.of(typeValue);
             }
-            direction = (int) Math.signum(typeNumber.value());
+            // тип читається як ціле з відкиданням дробової частини (0,9 — точний пошук, −1,5 — як −1); модуль ≥ 2 — помилка (DEV-49)
+            double type = typeNumber.value();
+            double whole = type < 0 ? Math.ceil(type) : Math.floor(type);
+            if (Math.abs(whole) >= 2) {
+                return Results.error(ErrorValue.VALUE);
+            }
+            direction = (int) whole;
         }
         if (range.width() > 1 && range.height() > 1) {
             return Results.error(ErrorValue.NA);
