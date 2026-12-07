@@ -143,8 +143,8 @@ public final class VersionStore {
             if (entry.id().value() != i + 1) {
                 throw new IllegalArgumentException("version ids must be 1, 2, 3...: found " + entry.id() + " at position " + (i + 1));
             }
-            if (entry.name().isEmpty()) {
-                throw new IllegalArgumentException("version " + entry.id() + " has an empty name");
+            if (entry.name().isBlank()) { // та сама умова, що й у save
+                throw new IllegalArgumentException("version " + entry.id() + " has a blank name");
             }
             if (i == 0 && !entry.full()) {
                 throw new IllegalArgumentException("the first version must be a full snapshot");

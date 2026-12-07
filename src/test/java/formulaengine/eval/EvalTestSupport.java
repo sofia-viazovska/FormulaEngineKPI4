@@ -14,7 +14,7 @@ import formulaengine.value.TextValue;
 import formulaengine.value.Value;
 
 /** Обчислення формули з тексту й компактний запис результату для таблиць очікувань. */
-final class EvalTestSupport {
+public final class EvalTestSupport {
 
     static final FormulaEvaluator EVALUATOR = new FormulaEvaluator();
     static final OpenFormulaParser PARSER = new OpenFormulaParser();
@@ -33,7 +33,7 @@ final class EvalTestSupport {
     }
 
     /** Число — як у клітинці, текст — у лапках, логічне — TRUE/FALSE, помилка — її літерал. */
-    static String show(Value value) {
+    public static String show(Value value) {
         return switch (value) {
             case NumberValue n -> NumberText.format(n.value());
             case TextValue t -> "\"" + t.value() + "\"";

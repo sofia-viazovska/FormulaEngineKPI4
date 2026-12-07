@@ -430,11 +430,11 @@ class FunctionsTest {
         assertThat(eval("DATE(100;1;1)")).isEqualTo("-657434");
     }
 
-    // DEV-63: ROUNDUP, результат якого не вміщується в double
+    // DEV-63: ROUNDUP, результат якого не вміщується в double, як у LibreOffice дає 0 (звірено з LO 26.8)
     @Test
-    void roundUpToAPowerOfTenBeyondTheDoubleRangeIsAnError() {
+    void roundUpToAPowerOfTenBeyondTheDoubleRangeIsZero() {
         assertThat(eval("ROUNDUP(5;-308)")).isEqualTo("1E308");
-        assertThat(eval("ROUNDUP(5;-309)")).isEqualTo("#NUM!");
+        assertThat(eval("ROUNDUP(5;-309)")).isEqualTo("0");
         assertThat(eval("ROUNDUP(0;-309)")).as("нуль лишається нулем").isEqualTo("0");
     }
 
@@ -512,29 +512,32 @@ class FunctionsTest {
         assertThat(eval("ROUNDDOWN(2.5;1E300)")).isEqualTo("2.5");
         assertThat(eval("ROUNDDOWN(2.5;-1E300)")).isEqualTo("0");
         assertThat(eval("ROUND(1234.5678;-1E300)")).isEqualTo("0");
-        assertThat(eval("ROUNDUP(2.5;-1E10)")).as("10^400 не вміщується в число (DEV-63)").isEqualTo("#NUM!");
+        assertThat(eval("ROUNDUP(2.5;-1E10)")).as("10^1E10 не вміщується в число: нуль, як у LO (DEV-63)").isEqualTo("0");
     }
 
-    // DEV-18: за кількості знаків від 14 запис числа — 15 значущих цифр, а не двійковий шум (раніше повертався сирий double)
+    // DEV-18: округлення з великою кількістю знаків — алгоритм LibreOffice (rtl_math_round): число без дробових розрядів
+    // понад запитані лишається як є, інакше зашумлене значення спершу зводиться до 15 значущих цифр (значення звірені з LO 26.8)
     @ParameterizedTest(name = "{0} = {1}")
     @CsvSource(delimiter = '|', textBlock = """
-            ROUND(0.1+0.2;15)=0.3             | TRUE
-            ROUND(0.1+0.2;14)=0.3             | TRUE
-            ROUND(0.1+0.2;16)=0.3             | TRUE
-            ROUND(0.1+0.2;20)=0.3             | TRUE
-            ROUNDDOWN(0.1+0.2;15)=0.3         | TRUE
-            ROUNDUP(0.1+0.2;15)=0.3           | TRUE
-            ROUND(4.35*100;15)=435            | TRUE
-            ROUND(4.35*100;16)=435            | TRUE
-            ROUND(1/3;15)=0.333333333333333   | TRUE
-            ROUND(1/3;16)=0.333333333333333   | TRUE
-            ROUND(2/3;15)=0.666666666666667   | TRUE
-            ROUNDDOWN(2/3;15)=0.666666666666667 | TRUE
-            ROUND(123456789012345.6;2)=123456789012346 | TRUE
-            ROUND(1234567890123456;2)=1234567890123456 | TRUE
-            ROUND(1234567.891;12)=1234567.891 | TRUE
+            ROUND(0.1+0.2;15)=0.3                          | TRUE
+            ROUND(0.1+0.2;14)=0.3                          | TRUE
+            ROUND(0.1+0.2;16)=0.3000000000000001           | TRUE
+            ROUND(0.1+0.2;20)=0.1+0.2                      | TRUE
+            ROUNDDOWN(0.1+0.2;15)=0.3                      | TRUE
+            ROUNDUP(0.1+0.2;15)=0.300000000000001          | TRUE
+            ROUND(4.35*100;15)=4.35*100                    | TRUE
+            ROUND(1/3;15)=0.333333333333333                | TRUE
+            ROUND(1/3;16)=0.3333333333333333               | TRUE
+            ROUND(2/3;15)=0.666666666666667                | TRUE
+            ROUNDDOWN(2/3;15)=0.666666666666666            | TRUE
+            ROUND(123456789012345.6;2)=123456789012345.6   | TRUE
+            ROUND(1234567890123456;2)=1234567890123456     | TRUE
+            ROUND(1234567890123456;-1)=1234567890123460    | TRUE
+            ROUND(1234567.891;12)=1234567.891              | TRUE
+            ROUNDUP(4/3;11)=1.33333333333                  | TRUE
+            ROUNDUP(-0.47+0.53;2)=0.06                     | TRUE
             """)
-    void roundingToFifteenOrMoreDigitsKeepsTheFifteenDigitRecord(String formula, String expected) {
+    void roundingFollowsTheLibreOfficeAlgorithmForManyDigits(String formula, String expected) {
         assertThat(eval(formula)).isEqualTo(expected);
     }
 
@@ -576,10 +579,10 @@ class FunctionsTest {
         assertThat(eval("SUM(0.1;0.1;0.1;0.1;0.1;0.1;0.1;0.1;0.1;0.1)-1")).isEqualTo("-1.1102230246251565E-16");
     }
 
-    // DEV-65: 16 значущих цифр, що 15-цифрове округлення зводить до наступного цілого
+    // DEV-65: INT понад 2^41 не зашумлюється, тож 1234567890123.999 лишається нижче наступного цілого (як у LO 26.8)
     @Test
-    void intOfASixteenDigitNumberCloseToTheNextIntegerRoundsUpLikeFifteenDigits() {
-        assertThat(eval("INT(1234567890123.999)")).isEqualTo("1234567890124");
+    void intOfALargeNumberCloseToTheNextIntegerIsNotRoundedUp() {
+        assertThat(eval("INT(1234567890123.999)")).isEqualTo("1234567890123");
         assertThat(eval("INT(1234567890123.99)")).isEqualTo("1234567890123");
     }
 
@@ -595,5 +598,42 @@ class FunctionsTest {
     void aPowerThatUnderflowsIsZero() {
         assertThat(eval("0.5^1E15")).isEqualTo("0");
         assertThat(eval("2^-1E15")).isEqualTo("0");
+    }
+
+    // R7-F1..F3: значення звірені з LibreOffice 26.8 (rtl_math_round, ScMod, ScInt)
+    @ParameterizedTest(name = "{0} = {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+            ROUND(1234567890123456;-1)=1234567890123460        | TRUE
+            ROUND(1234567890123456.5;0)=1234567890123457       | TRUE
+            ROUNDUP(-0.47+0.53;2)=0.06                         | TRUE
+            ROUNDUP(8.06-8;2)=0.06                             | TRUE
+            INT(1E15+0.5)=1E15                                 | TRUE
+            INT(4.35*100)=435                                  | TRUE
+            INT(-0.5)=-1                                       | TRUE
+            MOD(9007199254740992;1E15)=7199254740992           | TRUE
+            MOD(-9007199254740992;1E15)=992800745259008        | TRUE
+            MOD(0.3;0.1)=0                                     | TRUE
+            """)
+    void roundingIntegerPartAndModuloAgreeWithLibreOffice(String formula, String expected) {
+        assertThat(eval(formula)).isEqualTo(expected);
+    }
+
+    // R7-F4: SUMPRODUCT додає в порядку позицій, як SUM (раніше порядок залежав від хеш-таблиці)
+    @Test
+    void sumproductAddsInTheSameOrderAsSum() {
+        MapBook book = MapBook.cells("A1", 1e16, "B1", 1, "A2", -1e16, "B2", 1, "A3", 1, "B3", 1, "A4", 1, "B4", 1,
+                "C1", 1, "C2", 1, "C3", 1, "C4", 1, "D1", 1, "D2", 1, "D3", 1, "D4", 1);
+        assertThat(eval("SUMPRODUCT([.A1:.B4];[.C1:.D4])", book)).isEqualTo(eval("SUM([.A1:.B4])", book));
+    }
+
+    // DEV-76: функції без аргументів, скаляр замість діапазону, текст «TRUE» як число
+    @Test
+    void argumentlessCountsScalarRangesAndTheWordTrueAreErrorsUnlikeLibreOffice() {
+        assertThat(eval("COUNT()")).isEqualTo("#VALUE!");
+        assertThat(eval("COUNTA()")).isEqualTo("#VALUE!");
+        assertThat(eval("LARGE(5;1)")).isEqualTo("#VALUE!");
+        assertThat(eval("SMALL(5;1)")).isEqualTo("#VALUE!");
+        assertThat(eval("INT(\"TRUE\")")).isEqualTo("#VALUE!");
+        assertThat(eval("ABS(\"TRUE\")")).isEqualTo("#VALUE!");
     }
 }

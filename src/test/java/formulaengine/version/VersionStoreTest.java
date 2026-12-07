@@ -39,6 +39,31 @@ class VersionStoreTest {
         assertThat(store.entries().get(3).changes()).isEmpty();
     }
 
+    /**
+     * Лічильник змін після знімка накопичується через кілька дельт: кожна дельта окремо менша за поріг, а разом вони
+     * його перевищують. Те саме правило має діяти й у сховищі, відновленому з файлу (воно перераховує лічильник).
+     */
+    @Test
+    void changesAccumulateAcrossSeveralDeltasUntilTheThresholdIsExceeded() {
+        VersionStore store = new VersionStore(3);
+        store.save("v1", state("S!A1", "1"));                                    // знімок
+        store.save("v2", state("S!A1", "2"));                                    // 1 зміна, усього 1
+        store.save("v3", state("S!A1", "3"));                                    // усього 2
+        store.save("v4", state("S!A1", "4"));                                    // усього 3: рівно поріг, ще дельта
+        assertThat(store.entries()).extracting(VersionStore.Entry::full).containsExactly(true, false, false, false);
+
+        VersionStore restored = VersionStore.restore(3, store.entries());
+        store.save("v5", state("S!A1", "5"));                                    // 3 + 1 > 3: знімок
+        restored.save("v5", state("S!A1", "5"));
+        assertThat(store.entries().get(4).full()).isTrue();
+        assertThat(restored.entries().get(4).full()).as("відновлене сховище вирішує так само").isTrue();
+
+        VersionStore early = VersionStore.restore(3, store.entries().subList(0, 3)); // знімок і дві дельти: усього 2
+        early.save("v4", state("S!A1", "4"));
+        early.save("v5", state("S!A1", "5"));
+        assertThat(early.entries()).extracting(VersionStore.Entry::full).containsExactly(true, false, false, false, true);
+    }
+
     @Test
     void aDeltaThatExactlyFillsTheThresholdStillStaysADelta() {
         VersionStore store = new VersionStore(2);
@@ -183,7 +208,7 @@ class VersionStoreTest {
                 .hasMessageContaining("did not have");
         assertThatThrownBy(() -> VersionStore.restore(3, List.of(full(1, state("S!A1", ""))))).hasMessageContaining("empty cell");
         assertThatThrownBy(() -> VersionStore.restore(3, List.of(new VersionStore.Entry(new VersionId(1), "", true, Map.of(), List.of()))))
-                .hasMessageContaining("empty name");
+                .hasMessageContaining("blank name");
     }
 
     @Test

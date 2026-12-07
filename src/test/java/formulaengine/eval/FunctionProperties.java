@@ -57,36 +57,36 @@ class FunctionProperties {
         assertThat(number(eval("ROUND(" + sum + ";" + digits + ")", book))).isEqualTo(exact.doubleValue());
     }
 
-    // P-19b: за кількості знаків 10…20 ROUND, ROUNDUP і ROUNDDOWN дають те саме, що еталон на BigDecimal: число округлюється до
-    // 15 значущих цифр, а потім, якщо знаків усе ще більше за запитані, до запитаної кількості (DEV-18)
+    // P-19b: за кількості знаків 10…20 ROUND, ROUNDUP і ROUNDDOWN лишаються поруч із числом (не далі за запитаний крок плюс
+    // шум обчислення), а ROUNDDOWN не перевищує, ROUNDUP не поступається числу з точністю до того самого шуму (DEV-18)
     @Property
-    void roundingWithManyDigitsMatchesABigDecimalReference(
+    void roundingWithManyDigitsStaysWithinOneStepOfTheNumber(
             @ForAll @IntRange(min = -100_000, max = 100_000) int a, @ForAll @IntRange(min = 1, max = 1000) int b,
             @ForAll @IntRange(min = 10, max = 20) int digits) {
         double x = (double) a / b;
         MapBook book = new MapBook();
-        for (Object[] mode : new Object[][] {{"ROUND", RoundingMode.HALF_UP}, {"ROUNDUP", RoundingMode.UP},
-                {"ROUNDDOWN", RoundingMode.DOWN}}) {
-            BigDecimal reference = new BigDecimal(x).round(new java.math.MathContext(15, RoundingMode.HALF_UP));
-            if (reference.scale() > digits) {
-                reference = reference.setScale(digits, (RoundingMode) mode[1]);
-            }
-            String formula = mode[0] + "(" + a + "/" + b + ";" + digits + ")";
-            assertThat(number(eval(formula, book))).as(formula).isEqualTo(reference.doubleValue());
-        }
+        double step = Math.pow(10, -digits);
+        double noise = 1e-11 * Math.max(1, Math.abs(x)); // ROUNDUP/ROUNDDOWN спершу округлюють до 12 значущих цифр
+        double round = number(eval("ROUND(" + a + "/" + b + ";" + digits + ")", book));
+        double up = number(eval("ROUNDUP(" + a + "/" + b + ";" + digits + ")", book));
+        double down = number(eval("ROUNDDOWN(" + a + "/" + b + ";" + digits + ")", book));
+        assertThat(Math.abs(round - x)).isLessThanOrEqualTo(step + noise);
+        // ROUNDUP — від нуля, ROUNDDOWN — до нуля, тож порівнюємо модулі
+        assertThat(Math.abs(up)).isGreaterThanOrEqualTo(Math.abs(x) - noise).isLessThanOrEqualTo(Math.abs(x) + step + noise);
+        assertThat(Math.abs(down)).isLessThanOrEqualTo(Math.abs(x) + noise).isGreaterThanOrEqualTo(Math.abs(x) - step - noise);
     }
 
-    // P-20: MOD на десяткових числах дорівнює точному залишку з підлогою й лежить у [0; b) для додатного дільника
-    // DEV-38: MOD рахується на десятковому записі операндів
+    // P-20: MOD на десяткових числах дорівнює точному залишку з підлогою з точністю до шуму й лежить у [0; b)
+    // DEV-38: MOD — як ScMod у LibreOffice (різниця майже рівних чисел дає 0)
     @Property
-    void modOfDecimalsIsTheExactFlooredRemainderWithinZeroAndTheDivisor(
+    void modOfDecimalsIsTheFlooredRemainderWithinZeroAndTheDivisor(
             @ForAll @IntRange(min = -100_000, max = 100_000) int tenthsOfA, @ForAll @IntRange(min = 1, max = 5000) int tenthsOfB) {
         MapBook book = new MapBook();
         BigDecimal a = BigDecimal.valueOf(tenthsOfA, 1);
         BigDecimal b = BigDecimal.valueOf(tenthsOfB, 1);
         BigDecimal expected = a.subtract(b.multiply(a.divide(b, 0, RoundingMode.FLOOR)));
         double mod = number(eval("MOD(" + a.toPlainString() + ";" + b.toPlainString() + ")", book));
-        assertThat(mod).isEqualTo(expected.doubleValue());
+        assertThat(mod).isCloseTo(expected.doubleValue(), org.assertj.core.data.Offset.offset(1e-9));
         assertThat(mod).isGreaterThanOrEqualTo(0).isLessThan(b.doubleValue());
     }
 

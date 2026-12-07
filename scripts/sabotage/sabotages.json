@@ -2924,5 +2924,1521 @@
   ],
   "kind": "data-dependent",
   "note": "SUBSTITUTE: пошук далі йде з наступного символу, а не після збігу"
+ },
+ {
+  "id": "S7-FA-01",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Aggregates.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "double rank = Math.floor(position.value());",
+    "double rank = Math.round(position.value());"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-02",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Aggregates.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "rank > sequence.numbers.size()",
+    "rank >= sequence.numbers.size()"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-03",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Aggregates.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "                return Results.number(0);\n            }\n            double product = 1;",
+    "                return Results.number(1);\n            }\n            double product = 1;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-04",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Aggregates.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "case Missing missing -> { }\n            }\n        }\n        return Results.number(count[0]);",
+    "case Missing missing -> count[0]++;\n            }\n        }\n        return Results.number(count[0]);"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-05",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Aggregates.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "if (!(value instanceof EmptyValue)) {",
+    "if (!(value instanceof EmptyValue) && !(value instanceof formulaengine.value.TextValue t && t.value().isEmpty())) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-06",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/NumberSequence.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "        if (value instanceof NumberValue n) {\n            numbers.add(n.value());\n        } else if (value instanceof ErrorValue e) {\n            remember(e);",
+    "        if (value instanceof NumberValue n) {\n            numbers.add(n.value());\n        } else if (value instanceof formulaengine.value.LogicalValue l) {\n            numbers.add(l.value() ? 1.0 : 0.0);\n        } else if (value instanceof ErrorValue e) {\n            remember(e);"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-07",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/NumberSequence.java",
+  "kind": "partial results",
+  "hunks": [
+   [
+    "        if (firstError == null) {\n            firstError = error;\n        }",
+    "        firstError = error;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-08",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/NumberSequence.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "case Missing missing -> sequence.numbers.add(0.0);",
+    "case Missing missing -> { }"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-09",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Criterion.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "            } else if (cell instanceof LogicalValue l) {\n                number = l.value() ? 1 : 0; // логічне значення — число з форматом (як у LibreOffice)\n            } else {",
+    "            } else {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-10",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Criterion.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "case EmptyValue e -> numeric(\"=\", 0);",
+    "case EmptyValue e -> emptyText(\"\");"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-11",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Criterion.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "new String[] {\"<=\", \">=\", \"<>\", \"<\", \">\", \"=\"}",
+    "new String[] {\"<\", \">\", \"=\", \"<=\", \">=\", \"<>\"}"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-12",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Criterion.java",
+  "kind": "bypassed helper",
+  "hunks": [
+   [
+    "double target = rawTarget == 0 ? 0.0 : rawTarget;",
+    "double target = rawTarget;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-13",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Results.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "return Double.isFinite(value) ?",
+    "return !Double.isNaN(value) ?"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-14",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Criterion.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "case \"=\" -> emptyCell;",
+    "case \"=\" -> emptyCell || cell instanceof TextValue t && t.value().isEmpty();"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-15",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/SumIf.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "Math.max(rows, sums.extent().row() - sumRow + 1)",
+    "Math.max(rows, sums.extent().row() - sumRow)"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-16",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/SumIf.java",
+  "kind": "partial results",
+  "hunks": [
+   [
+    "                } else if (summed instanceof ErrorValue e) {\n                    return Results.error(e);\n                }",
+    "                }"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-17",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/SumIf.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "} else if (!(third instanceof Missing)) {",
+    "} else {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-18",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/SumIf.java",
+  "kind": "state",
+  "hunks": [
+   [
+    "                if (summed instanceof NumberValue n) {\n                    total += n.value();\n                    numbers++;",
+    "                numbers++;\n                if (summed instanceof NumberValue n) {\n                    total += n.value();"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-19",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Lookup.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "            if (c.getAsInt() > 0) {\n                break;\n            }",
+    "            if (c.getAsInt() > 0) {\n                continue;\n            }"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-20",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Lookup.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "double row = Math.floor(rowNumber.value());",
+    "double row = Math.round(rowNumber.value());"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-21",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Lookup.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "double whole = type < 0 ? Math.ceil(type) : Math.floor(type);",
+    "double whole = Math.floor(type);"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-22",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/ArrayFunctions.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    " || range.height() != ranges.get(0).height()",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-23",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Lookup.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "Math.min(range.width(), range.extent().column() - range.address().topLeft().column() + 1);",
+    "Math.min(range.width(), range.extent().column() - range.address().topLeft().column());"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-24",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/Lookup.java",
+  "kind": "bypassed helper",
+  "hunks": [
+   [
+    "return key instanceof EmptyValue ? new TextValue(\"\") : key;",
+    "return key;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FA-25",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/ArrayFunctions.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "ascending ? number < wanted.value() : number > wanted.value()",
+    "ascending ? number < wanted.value() : number >= wanted.value()"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-01",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/value/Comparison.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "case LogicalValue l -> LogicalValue.FALSE;",
+    "case LogicalValue l -> LogicalValue.TRUE;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-02",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/value/Comparison.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "case TextValue t -> 1;",
+    "case TextValue t -> 2;"
+   ],
+   [
+    "case LogicalValue l -> 2;",
+    "case LogicalValue l -> 1;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-03",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/value/Conversions.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "case NumberValue n -> LogicalValue.of(n.value() != 0);",
+    "case NumberValue n -> LogicalValue.of(n.value() > 0);"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-04",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/value/NumberText.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "new BigDecimal(\"1E21\")",
+    "new BigDecimal(\"1E15\")"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-05",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/value/NumberText.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "new BigDecimal(\"1E-7\")",
+    "new BigDecimal(\"1E-5\")"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-06",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/value/NumberText.java",
+  "kind": "partial results",
+  "hunks": [
+   [
+    "digits.length() == 1 ? digits",
+    "digits.length() <= 2 ? digits"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-07",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/value/NumberText.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "return (exact.signum() < 0 ? \"-\" : \"\") + mantissa",
+    "return mantissa"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-08",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/value/NumberText.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "if (i + 1 < n && s.charAt(i) == '.' && isDigit(s.charAt(i + 1))) {\n                i = skipDigits(s, i + 1);\n            }\n        } else",
+    "if (i < n && s.charAt(i) == '.') {\n                i = skipDigits(s, i + 1);\n            }\n        } else"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-09",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/value/NumberText.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "s.charAt(j) == '+' || s.charAt(j) == '-'",
+    "s.charAt(j) == '+'"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-10",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/value/TextValue.java",
+  "kind": "state",
+  "hunks": [
+   [
+    "text.length() <= MAX_LENGTH || length(text) <= MAX_LENGTH ? new TextValue(text)",
+    "text.length() <= MAX_LENGTH ? new TextValue(text)"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-11",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/value/TextValue.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "return length <= MAX_LENGTH;",
+    "return length < MAX_LENGTH;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-12",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/ref/ColumnLetters.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "c = (c - 1) / 26)",
+    "c = c / 26)"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-13",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/ref/RangeAddress.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "return (long) width() * height();",
+    "return (long) (width() * height());"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-14",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/ref/RangeAddress.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "topLeft.row() <= other.bottomRight.row()",
+    "topLeft.row() < other.bottomRight.row()"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-15",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/parser/Ast.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "end.column() == null ? CellAddress.MAX_COLUMN :",
+    "end.column() == null ? CellAddress.MAX_COLUMN - 1 :"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-16",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/parser/OpenFormulaParser.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "Ast right = binary(op.precedence() + 1);",
+    "Ast right = binary(op == BinaryOp.POW ? op.precedence() : op.precedence() + 1);"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-17",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/parser/OpenFormulaParser.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "if (++nesting > FormulaLimits.MAX_NESTING)",
+    "if (++nesting >= FormulaLimits.MAX_NESTING)"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-18",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/parser/OpenFormulaParser.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "if (++functionNesting > FormulaLimits.MAX_FUNCTION_NESTING)",
+    "if (++functionNesting >= FormulaLimits.MAX_FUNCTION_NESTING)"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-19",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/parser/OpenFormulaParser.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "if (args.size() == FormulaLimits.MAX_ARGUMENTS) {",
+    "if (args.size() > FormulaLimits.MAX_ARGUMENTS) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-20",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/parser/OpenFormulaParser.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "if (FormulaLimits.length(formula) > FormulaLimits.MAX_FORMULA_LENGTH) {",
+    "if (FormulaLimits.length(formula) >= FormulaLimits.MAX_FORMULA_LENGTH) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-21",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/FormulaEvaluator.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "range.width() == 1 && origin.row() >= top &&",
+    "range.width() == 1 && origin.row() > top &&"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-22",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/FormulaEvaluator.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "x == 0 && y < 0 ? ErrorValue.DIV0",
+    "x == 0 && y <= 0 ? ErrorValue.DIV0"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-23",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/parser/FormulaPrinter.java",
+  "kind": "bypassed helper",
+  "hunks": [
+   [
+    "writeOperand(b.right(), precedence + 1, out);",
+    "writeOperand(b.right(), precedence, out);"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-24",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/parser/FormulaPrinter.java",
+  "kind": "partial results",
+  "hunks": [
+   [
+    "return \"'\" + name.replace(\"'\", \"''\") + \"'\";",
+    "return \"'\" + name + \"'\";"
+   ]
+  ]
+ },
+ {
+  "id": "S7-CO-25",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/parser/ReferenceParser.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "return new Part(null, false, row, firstAbsolute);",
+    "return new Part(null, false, row, false);"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-01",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/TextFunctions.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "length = Math.floor(ln.value());\n        }\n        if (length < 0 || length > MAX_COUNT) {\n            return Results.error(formulaengine.value.ErrorValue.VALUE);\n        }\n        String s = t.value();\n        int codePoints = s.codePointCount(0, s.length());\n        if (length",
+    "length = Math.round(ln.value());\n        }\n        if (length < 0 || length > MAX_COUNT) {\n            return Results.error(formulaengine.value.ErrorValue.VALUE);\n        }\n        String s = t.value();\n        int codePoints = s.codePointCount(0, s.length());\n        if (length"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-02",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/TextFunctions.java",
+  "kind": "code points vs UTF-16",
+  "hunks": [
+   [
+    "s.substring(s.offsetByCodePoints(0, codePoints - (int) length))",
+    "s.substring(s.length() - (int) length)"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-03",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/TextFunctions.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "if (numbers[0] > codePoints) {",
+    "if (numbers[0] >= codePoints) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-04",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/TextFunctions.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "numbers[1] < 0 ||",
+    "numbers[1] < 1 ||"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-05",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/TextFunctions.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "text.indexOf(find.value(), text.offsetByCodePoints(0, (int) start - 1))",
+    "text.toLowerCase(Locale.ROOT).indexOf(find.value().toLowerCase(Locale.ROOT), text.offsetByCodePoints(0, (int) start - 1))"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-06",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/TextFunctions.java",
+  "kind": "off-by-one",
+  "hunks": [
+   [
+    "boolean replace = instance == 0 || seen == instance;",
+    "boolean replace = instance == 0 || seen >= instance;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-07",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/TextFunctions.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "position = at + old.length();",
+    "position = at + 1;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-08",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/TextFunctions.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "t.value().split(\" \"))",
+    "t.value().split(\"\\\\s+\"))"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-09",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/TextFunctions.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "double count = Math.floor(n.value());",
+    "double count = Math.round(n.value());"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-10",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/TextFunctions.java",
+  "kind": "code points vs UTF-16",
+  "hunks": [
+   [
+    "TextValue.fits((long) Math.min(count, Integer.MAX_VALUE) * TextValue.length(t.value()))",
+    "TextValue.fits((long) Math.min(count, Integer.MAX_VALUE) * t.value().length())"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-11",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/TextFunctions.java",
+  "kind": "case sensitivity",
+  "hunks": [
+   [
+    "a.value().equals(b.value())",
+    "a.value().equalsIgnoreCase(b.value())"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-12",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/TextFunctions.java",
+  "kind": "locale",
+  "hunks": [
+   [
+    "t.value().toLowerCase(Locale.ROOT)",
+    "t.value().toLowerCase(Locale.forLanguageTag(\"tr\"))"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-13",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/MathFunctions.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "digits = dn.value();",
+    "digits = Math.round(dn.value());"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-14",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/MathFunctions.java",
+  "kind": "bypassed helper",
+  "hunks": [
+   [
+    "decimalOf(value).setScale(0, RoundingMode.FLOOR)",
+    "new BigDecimal(value).setScale(0, RoundingMode.FLOOR)"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-15",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/MathFunctions.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "Results.number(Math.floorMod((long) x, (long) y))",
+    "Results.number((long) x % (long) y)"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-16",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/MathFunctions.java",
+  "kind": "rounding",
+  "hunks": [
+   [
+    "exactDividend.divide(exactDivisor, 0, RoundingMode.FLOOR)",
+    "exactDividend.divide(exactDivisor, 0, RoundingMode.DOWN)"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-17",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/MathFunctions.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "Math.abs(x) < EXACT_INTEGERS && Math.abs(y) < EXACT_INTEGERS",
+    "Math.abs(x) <= EXACT_INTEGERS && Math.abs(y) < EXACT_INTEGERS"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-18",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/DateFunctions.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "parts[i] = (long) n.value();",
+    "parts[i] = (long) Math.floor(n.value());"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-19",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/DateFunctions.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "date.getYear() > 9999",
+    "date.getYear() >= 9999"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-20",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/LogicFunctions.java",
+  "kind": "partial results",
+  "hunks": [
+   [
+    "v instanceof ErrorValue e && failure[0] == null",
+    "v instanceof ErrorValue e"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-21",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/LogicFunctions.java",
+  "kind": "spec misreading",
+  "hunks": [
+   [
+    "return result instanceof Missing ? Results.number(0) : result;",
+    "return result instanceof Missing ? Results.logical(false) : result;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-22",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/LogicFunctions.java",
+  "kind": "empty text vs empty cell",
+  "hunks": [
+   [
+    "return Results.logical(ctx.scalarOf(args.get(0)) instanceof EmptyValue);",
+    "return Results.logical(ctx.scalarOf(args.get(0)) instanceof EmptyValue\n                || ctx.scalarOf(args.get(0)) instanceof formulaengine.value.TextValue tv && tv.value().isEmpty());"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-23",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/FunctionRegistry.java",
+  "kind": "bypassed helper",
+  "hunks": [
+   [
+    "Map.entry(\"ROUNDUP\", MathFunctions::roundUp)",
+    "Map.entry(\"ROUNDUP\", MathFunctions::roundDown)"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-24",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/FunctionRegistry.java",
+  "kind": "rule in two places",
+  "hunks": [
+   [
+    "Set.of(\"IF\", \"INDEX\", \"VLOOKUP\")",
+    "Set.of(\"IF\", \"INDEX\", \"VLOOKUP\", \"UPPER\")"
+   ]
+  ]
+ },
+ {
+  "id": "S7-FB-25",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/eval/functions/MathFunctions.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "return Results.number(decimal.scale() < 0 ? number.value() : decimal.doubleValue());",
+    "return Results.number(decimal.doubleValue());"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-01",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/Shift.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "if (low >= at && high <= end) {",
+    "if (low >= at && high < end) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-02",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/Shift.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "Math.max(0, low - at));",
+    "Math.max(0, low - at + 1));"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-03",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/Shift.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "Math.max(0, high - at + 1)",
+    "Math.max(0, high - at)"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-04",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/Shift.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "long newHigh = high >= at ? (long) high + count : high;",
+    "long newHigh = high > at ? (long) high + count : high;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-05",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/Shift.java",
+  "kind": "overflow",
+  "hunks": [
+   [
+    "long moved = index >= at ? (long) index + count : index;",
+    "long moved = index >= at ? index + count : index;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-06",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/Shift.java",
+  "kind": "cross-sheet",
+  "hunks": [
+   [
+    "String sheet = ref.sheet() == null ? formulaSheet : ref.sheet();",
+    "String sheet = ref.sheet() == null ? targetSheet : ref.sheet();"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-07",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/Shift.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "(int) Math.min(newHigh, axis.max())",
+    "(int) newHigh"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-08",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/StructuralEdits.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "(long) axis.of(key.address()) + count > axis.max()",
+    "(long) axis.of(key.address()) + count >= axis.max()"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-09",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/StructuralEdits.java",
+  "kind": "boundary",
+  "hunks": [
+   [
+    "axis.of(key.address()) >= at && (long)",
+    "axis.of(key.address()) > at && (long)"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-10",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/StructuralEdits.java",
+  "kind": "overflow",
+  "hunks": [
+   [
+    "if ((long) at + count - 1 > axis.max()) {",
+    "if (at + count - 1 > axis.max()) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-11",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/StructuralEdits.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "Math.floorMod(column - source.topLeft().column(), source.width())",
+    "(column - source.topLeft().column()) % source.width()"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-12",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/StructuralEdits.java",
+  "kind": "asymmetry",
+  "hunks": [
+   [
+    "new Translate(column - sourceColumn, row - sourceRow)",
+    "new Translate(row - sourceRow, column - sourceColumn)"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-13",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/StructuralEdits.java",
+  "kind": "missing clear",
+  "hunks": [
+   [
+    "if (!moved.isEmpty() || inputs.containsKey(cell)) {",
+    "if (!moved.isEmpty()) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-14",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/Translate.java",
+  "kind": "absolute flags",
+  "hunks": [
+   [
+    "if (column != null && !part.columnAbsolute()) {",
+    "if (column != null) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-15",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/structure/Axis.java",
+  "kind": "absolute flags",
+  "hunks": [
+   [
+    ": new Part(index, part.columnAbsolute(), part.row(), part.rowAbsolute());",
+    ": new Part(index, part.rowAbsolute(), part.row(), part.rowAbsolute());"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-16",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/persist/Json.java",
+  "kind": "surrogates",
+  "hunks": [
+   [
+    "} else if (c < 0x20 || Character.isSurrogate(c)) {",
+    "} else if (c < 0x20) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-17",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/persist/Json.java",
+  "kind": "duplicate keys",
+  "hunks": [
+   [
+    "if (members.containsKey(name)) {",
+    "if (members.get(name) != null) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-18",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/persist/WorkbookCodec.java",
+  "kind": "missing validation",
+  "hunks": [
+   [
+    "if (number != FORMAT_VERSION) {",
+    "if (number > FORMAT_VERSION) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-19",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/persist/WorkbookCodec.java",
+  "kind": "missing validation",
+  "hunks": [
+   [
+    "if (name.isEmpty() || sheets.contains(name)) {",
+    "if (name.isEmpty()) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-20",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/persist/WorkbookCodec.java",
+  "kind": "missing validation",
+  "hunks": [
+   [
+    "CellRef key = new CellRef(name, address(cell.get(\"a\")));\n                if (cells.put(key, nonEmpty(",
+    "CellRef key = new CellRef(name, address(cell.get(\"a\")));\n                if (cells.put(key, string("
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-21",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/persist/WorkbookCodec.java",
+  "kind": "missing validation",
+  "hunks": [
+   [
+    "if (!sheets.contains(sheet)) {",
+    "if (sheet.isEmpty()) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-22",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/persist/WorkbookCodec.java",
+  "kind": "missing validation",
+  "hunks": [
+   [
+    "if (map.size() != keys.length) {",
+    "if (map.size() < keys.length) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-23",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/persist/WorkbookCodec.java",
+  "kind": "deterministic order",
+  "hunks": [
+   [
+    "Map<CellRef, String> sortedCells = new TreeMap<>(VersionStore.ORDER);",
+    "Map<CellRef, String> sortedCells = new LinkedHashMap<>();"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-24",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/persist/WorkbookCodec.java",
+  "kind": "swapped fields",
+  "hunks": [
+   [
+    "\"before\", change.before(), \"after\", change.after()",
+    "\"before\", change.after(), \"after\", change.before()"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-25",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/persist/AtomicFile.java",
+  "kind": "symbolic links",
+  "hunks": [
+   [
+    "Path target = Files.exists(requested) ? requested.toRealPath() : requested.toAbsolutePath();",
+    "Path target = requested.toAbsolutePath();"
+   ]
+  ]
+ },
+ {
+  "id": "S7-SP-26",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/persist/AtomicFile.java",
+  "kind": "failure paths",
+  "hunks": [
+   [
+    "} catch (IOException | RuntimeException | Error failure) {",
+    "} catch (IOException failure) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-01",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "state or lifecycle",
+  "hunks": [
+   [
+    "tx.before.putIfAbsent(edit.cell(), valueOf(edit.cell()));",
+    "tx.before.put(edit.cell(), valueOf(edit.cell()));"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-02",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "state or lifecycle",
+  "hunks": [
+   [
+    "tx.before.putIfAbsent(step.cell(), cell.value);",
+    "tx.before.put(step.cell(), cell.value);"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-03",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "lifecycle",
+  "hunks": [
+   [
+    "ChangeSet next = outbox.poll();",
+    "ChangeSet next = outbox.pollLast();"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-04",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "lifecycle",
+  "hunks": [
+   [
+    "for (ChangeListener listener : List.copyOf(listeners)) {",
+    "for (ChangeListener listener : listeners) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-05",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "state or lifecycle",
+  "hunks": [
+   [
+    "ChangeListener subscription = listener::changed;",
+    "ChangeListener subscription = listener;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-06",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "state or lifecycle",
+  "hunks": [
+   [
+    "sheetTokens.remove(tx.addedSheets.get(i));",
+    "// token kept"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-07",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "state or lifecycle",
+  "hunks": [
+   [
+    "for (int i = tx.edits.size() - 1; i >= 0; i--) {",
+    "for (int i = 0; i < tx.edits.size(); i++) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-08",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "lifecycle",
+  "hunks": [
+   [
+    "tx.failed = true; // збій",
+    "// збій"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-09",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "lifecycle",
+  "hunks": [
+   [
+    "if (!operation.isEmpty()) {",
+    "if (!changes.isEmpty()) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-10",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/journal/Journal.java",
+  "kind": "state",
+  "hunks": [
+   [
+    "undone.push(done.pop());",
+    "undone.addLast(done.pop());"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-11",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/journal/Operation.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "new Edit(first.cell(), first.before(), last.after())",
+    "new Edit(first.cell(), last.before(), last.after())"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-12",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/graph/DependencyGraph.java",
+  "kind": "state",
+  "hunks": [
+   [
+    "forced.remove(cell);",
+    "// forced kept"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-13",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/graph/DependencyGraph.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "private static final int LEAVES = 1 << 20;",
+    "private static final int LEAVES = (1 << 20) - 1;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-14",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/graph/DependencyExtractor.java",
+  "kind": "bypassed helper",
+  "hunks": [
+   [
+    "Set.of(\"SUMIF\", \"AVERAGEIF\")",
+    "Set.of(\"SUMIF\")"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-15",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/graph/DependencyExtractor.java",
+  "kind": "partial results",
+  "hunks": [
+   [
+    "collect(args.get(1), sheet, out);",
+    "// criteria not collected"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-16",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/graph/DependencyExtractor.java",
+  "kind": "data-dependent",
+  "hunks": [
+   [
+    "out.add(new Dependency(origin.sheet(), sameShapeAt(",
+    "out.add(new Dependency(shape.sheet(), sameShapeAt("
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-17",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/version/VersionStore.java",
+  "kind": "state",
+  "hunks": [
+   [
+    "changesSinceFull += delta.size();",
+    "changesSinceFull = delta.size();"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-18",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/version/VersionStore.java",
+  "kind": "partial results",
+  "hunks": [
+   [
+    "from.keySet().forEach(key -> keys.put(key, true));",
+    ""
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-19",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "lifecycle",
+  "hunks": [
+   [
+    "book.mutate(\"Load\", Commit.NONE,",
+    "book.mutate(\"Load\", Commit.RECORD,"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-20",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "lifecycle",
+  "hunks": [
+   [
+    "tx.pending.addAll(graph.formulasReferencingSheet(name));",
+    "// no recalc"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-21",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "lifecycle",
+  "hunks": [
+   [
+    "case RECALCULATING -> Policy.REFUSE;",
+    "case RECALCULATING -> call == Call.WRITE ? Policy.JOIN : Policy.REFUSE;"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-22",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "lifecycle",
+  "hunks": [
+   [
+    "private void deliver(ChangeSet changes) {\n        if (changes.isEmpty()) {\n            return;\n        }",
+    "private void deliver(ChangeSet changes) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-23",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "state or lifecycle",
+  "hunks": [
+   [
+    "if (sheetTokens.get(name) != token) {",
+    "if (!sheets.containsKey(name)) {"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-24",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "lifecycle",
+  "hunks": [
+   [
+    "mutate(label, Commit.RECORD, () -> applyAll(edits));",
+    "mutate(label, Commit.NONE, () -> applyAll(edits));"
+   ]
+  ]
+ },
+ {
+  "id": "S7-ST-25",
+  "round": "R7",
+  "file": "src/main/java/formulaengine/workbook/Workbook.java",
+  "kind": "state or lifecycle",
+  "hunks": [
+   [
+    "mutate(\"Redo \" + operation.label(), Commit.REDO,",
+    "mutate(\"Redo \" + operation.label(), Commit.RECORD,"
+   ]
+  ]
  }
 ]

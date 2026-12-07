@@ -10,9 +10,9 @@ import formulaengine.value.ErrorValue;
 import formulaengine.value.NumberValue;
 import formulaengine.value.Value;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 
 /** SUMPRODUCT і RANK: функції, що працюють із позицією клітинки в діапазоні, а не лише з набором чисел. */
 final class ArrayFunctions {
@@ -62,9 +62,9 @@ final class ArrayFunctions {
         return Results.number(total);
     }
 
-    /** Числа діапазону за позицією відносно його кута (рядок * ширина + колонка); перша помилка запам'ятовується. */
+    /** Числа діапазону за позицією відносно його кута (рядок * ширина + колонка), впорядковані за нею, тож SUMPRODUCT додає в тому ж порядку, що й SUM; перша помилка запам'ятовується. */
     private static Map<Long, Double> numbersByPosition(RangeArg range, ErrorValue[] firstError) {
-        Map<Long, Double> numbers = new HashMap<>();
+        Map<Long, Double> numbers = new TreeMap<>(); // за зростанням позиції: порядок додавання не залежить від хешів
         RangeAddress box = range.clipped();
         if (box == null) {
             return numbers;

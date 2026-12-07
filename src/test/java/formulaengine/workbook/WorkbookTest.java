@@ -76,7 +76,7 @@ class WorkbookTest {
     // DEV-24: Введення користувача
     void inputIsClassifiedAsNumberTextOrFormula(String input, String expected) {
         s.setCell("A1", input);
-        assertThat(formulaengine.eval.EvalTestSupportBridge.show(s.getValue("A1"))).isEqualTo(expected);
+        assertThat(formulaengine.eval.EvalTestSupport.show(s.getValue("A1"))).isEqualTo(expected);
     }
 
     @Test

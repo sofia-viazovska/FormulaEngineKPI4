@@ -419,4 +419,12 @@ class PersistenceTest {
                     .isInstanceOfSatisfying(SnapshotFormatException.class, e -> assertThat(e).hasMessage("a version id must be a positive integer"));
         }
     }
+
+    // версія з іменем з самих пропусків не могла б бути збережена (save відхиляє порожнє й «пусте» ім'я), тож і файл з нею хибний
+    @Test
+    void aFileWithABlankVersionNameIsRejected() {
+        String blank = BASE.replace("\"name\":\"v\"", "\"name\":\"   \"");
+        assertThat(blank).isNotEqualTo(BASE);
+        assertThatThrownBy(() -> load(blank)).isInstanceOf(SnapshotFormatException.class).hasMessageContaining("blank name");
+    }
 }

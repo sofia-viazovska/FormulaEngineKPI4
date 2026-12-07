@@ -8,6 +8,7 @@
 
     python3 scripts/sabotage/run.py                    # усі саботажі
     python3 scripts/sabotage/run.py --only N01 R4-B06  # окремі
+    python3 scripts/sabotage/run.py --fast             # швидкий режим (той самий вердикт, менше часу на спіймані)
     python3 scripts/sabotage/run.py --shard 1/4        # кожен четвертий, починаючи з першого (для паралельних машин)
 
 Результати дописуються у `target/sabotage-results.json`; вже оброблені ідентифікатори пропускаються
@@ -27,8 +28,12 @@ import time
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
 
-def run_tests(work, timeout, online):
-    command = ['mvn', '-B', '-q', 'test'] if online else ['mvn', '-B', '-o', '-q', 'test']
+def run_tests(work, timeout, online, select=None):
+    # `mvn` з PATH, а якщо його немає — обгортка проєкту (для неї у копію кладеться `.mvn`)
+    maven = shutil.which('mvn') or os.path.join(ROOT, 'mvnw')
+    command = [maven, '-B', '-q', 'test'] if online else [maven, '-B', '-o', '-q', 'test']
+    if select:  # швидкий етап: лише тести пакета саботажу й пакета workbook, без диференційних і бенчмарку
+        command += [f'-Dtest={select}', '-Dsurefire.failIfNoSpecifiedTests=false']
     try:
         process = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=timeout)
     except subprocess.TimeoutExpired:
@@ -48,12 +53,16 @@ def main():
     parser.add_argument('--shard', default='1/1', help='i/n: брати кожен n-й саботаж, починаючи з i-го')
     parser.add_argument('--work', default=os.path.join(ROOT, 'target', 'sabotage-work'))
     parser.add_argument('--results', default=os.path.join(ROOT, 'target', 'sabotage-results.json'))
+    parser.add_argument('--sabotages', default=os.path.join(os.path.dirname(__file__), 'sabotages.json'),
+                        help='файл із саботажами (за замовчуванням sabotages.json поруч зі скриптом)')
     parser.add_argument('--timeout', type=int, default=900)
     parser.add_argument('--again', action='store_true')
+    parser.add_argument('--fast', action='store_true',
+                        help='спершу лише тести пакета саботажу й workbook; повний набір — тільки для тих, що вижили')
     parser.add_argument('--online', action='store_true', help='без -o: Maven може завантажувати залежності')
     args = parser.parse_args()
 
-    with open(os.path.join(os.path.dirname(__file__), 'sabotages.json'), encoding='utf-8') as f:
+    with open(args.sabotages, encoding='utf-8') as f:
         sabotages = json.load(f)
     index, count = (int(part) for part in args.shard.split('/'))
     sabotages = [s for i, s in enumerate(sabotages) if i % count == index - 1]
@@ -71,6 +80,7 @@ def main():
     shutil.copytree(os.path.join(ROOT, 'src'), os.path.join(args.work, 'src'))
     for name in ('pom.xml', 'README.md'):
         shutil.copy(os.path.join(ROOT, name), os.path.join(args.work, name))
+    shutil.copytree(os.path.join(ROOT, '.mvn'), os.path.join(args.work, '.mvn'))
     shutil.copytree(os.path.join(ROOT, 'docs'), os.path.join(args.work, 'docs'))  # TraceabilityTest читає документи
     verdict, detail, failed = run_tests(args.work, args.timeout, args.online)
     if verdict != 'SURVIVED':  # без саботажу набір має проходити, інакше «спійманий» нічого не означає
@@ -94,7 +104,13 @@ def main():
             with open(target, 'w', encoding='utf-8') as f:
                 f.write(text)
             started = time.time()
-            verdict, detail, failed = run_tests(args.work, args.timeout, args.online)
+            select = None
+            if args.fast:
+                package = sabotage['file'].split('/formulaengine/')[1].split('/')[0]
+                select = ','.join(sorted({f'formulaengine/{package}/**/*', 'formulaengine/workbook/**/*'}))
+            verdict, detail, failed = run_tests(args.work, args.timeout, args.online, select)
+            if select and verdict == 'SURVIVED':  # швидкий етап не впіймав: перевіряємо повним набором
+                verdict, detail, failed = run_tests(args.work, args.timeout, args.online)
             shutil.copyfile(original, target)  # назад до цілого коду
             if verdict == 'SURVIVED' and sabotage.get('equivalent'):
                 verdict, detail = 'EQUIVALENT', sabotage['equivalent']  # доведено, що поведінка не змінюється
