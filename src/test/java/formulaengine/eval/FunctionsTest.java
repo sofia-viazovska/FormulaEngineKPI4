@@ -716,4 +716,13 @@ class FunctionsTest {
         assertThat(eval("SUMIF([.A1:.A2];0.3;[.B1:.B2])", book)).isEqualTo("0");
         assertThat(eval("COUNTIF([.A1:.A2];0.30000000000000004)", book)).isEqualTo("1");
     }
+
+    // DEV-59: початок FIND рахується в кодових точках, а не в одиницях UTF-16
+    @Test
+    void findStartBeyondTheCodePointCountIsAnErrorEvenWhenTheUtf16LengthIsLarger() {
+        assertThat(eval("FIND(\"x\";\"😀😀\";3)")).isEqualTo("#VALUE!");
+        assertThat(eval("FIND(\"x\";\"😀😀\";4)")).isEqualTo("#VALUE!");
+        assertThat(eval("FIND(\"😀\";\"😀😀\";2)")).isEqualTo("2");
+        assertThat(eval("FIND(\"x\";\"😀😀\";2)")).isEqualTo("#VALUE!");
+    }
 }
