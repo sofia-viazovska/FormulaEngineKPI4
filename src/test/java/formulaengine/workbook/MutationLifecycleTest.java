@@ -359,6 +359,42 @@ class MutationLifecycleTest {
     }
 
     @Test
+    void aTraceListenerSeesEveryRecalculatedCellInOrderAndWhetherItIsCyclic() {
+        s.setCell("A1", "1");
+        s.setCell("B1", "=[.A1]+1");
+        List<String> seen = new ArrayList<>();
+        book.setTrace((cell, circular) -> seen.add(cell.address() + (circular ? " cyclic" : "")));
+        s.setCell("A1", "2");
+        assertThat(seen).containsExactly("B1");
+        seen.clear();
+        s.setCell("C1", "=[.C2]");
+        s.setCell("C2", "=[.C1]");
+        assertThat(seen).anySatisfy(x -> assertThat(x).endsWith("cyclic"));
+        assertThat(seen).anySatisfy(x -> assertThat(x).doesNotEndWith("cyclic"));
+        book.setTrace(null);
+        seen.clear();
+        s.setCell("A1", "3");
+        assertThat(seen).as("після setTrace(null) трасування вимкнено").isEmpty();
+    }
+
+    @Test
+    void afterATraceListenerFailureTheBookAcceptsWritesAgain() {
+        s.setCell("A1", "1");
+        s.setCell("B1", "=[.A1]");
+        boolean[] fail = {true};
+        book.setTrace((cell, circular) -> {
+            if (fail[0]) {
+                throw new IllegalStateException("trace failed");
+            }
+        });
+        assertThatThrownBy(() -> s.setCell("A1", "2")).isInstanceOf(IllegalStateException.class);
+        assertThat(s.getValue("A1")).isEqualTo(num(1));
+        fail[0] = false;
+        assertThat(s.setCell("A1", "5").isAccepted()).isTrue();
+        assertThat(s.getValue("B1")).isEqualTo(num(5));
+    }
+
+    @Test
     void aTraceListenerWriteIsRefusedWithAMessageThatNamesThePhase() {
         s.setCell("A1", "1");
         s.setCell("B1", "=[.A1]");
@@ -594,5 +630,31 @@ class MutationLifecycleTest {
         book.transaction("add a sheet", () -> kept[0] = book.addSheet("Other"));
         kept[0].setCell("A1", "1");
         assertThat(book.sheet("Other").getValue("A1")).isEqualTo(num(1));
+    }
+
+    @Test
+    void anEmptyTransactionTracesNothingEvenWhenTheBookHasFormulas() {
+        s.setCell("A1", "=1");
+        int[] calls = {0};
+        book.setTrace((cell, circular) -> calls[0]++);
+        book.transaction("nothing", () -> { });
+        assertThat(calls[0]).isZero();
+    }
+
+    @Test
+    void aFormulaWrittenOverAnExistingOneKeepsTheOldValueUntilTheRecalculationReachesIt() {
+        s.setCell("B1", "=4");
+        List<Object> seen = new ArrayList<>();
+        book.setTrace((cell, circular) -> {
+            if (cell.address().toString().equals("A1")) {
+                seen.add(s.getValue("B1"));
+            }
+        });
+        book.transaction("two writes", () -> {
+            s.setCell("B1", "=9");
+            s.setCell("A1", "=7");
+        });
+        assertThat(seen).hasSize(1);
+        assertThat(seen.get(0)).as("B1 перераховується після A1 у цьому плані, тож досі зберігає старе значення").isEqualTo(num(4));
     }
 }

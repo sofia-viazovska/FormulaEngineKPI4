@@ -665,7 +665,7 @@ public final class Workbook {
                             // обробник збоїв теж кинув: решта слухачів усе одно отримує цю подію (DEV-28), виняток іде викликачу після неї
                             if (handlerFailure == null) {
                                 handlerFailure = fromHandler;
-                            } else {
+                            } else if (fromHandler != handlerFailure) { // той самий екземпляр не можна придушити самим собою
                                 handlerFailure.addSuppressed(fromHandler);
                             }
                         }

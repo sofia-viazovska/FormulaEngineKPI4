@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Formula Engine — книги</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1><span class="logo" aria-hidden="true">ƒ</span>Formula Engine</h1>
+</header>
+<main class="home">
+  <h2>Мої книги</h2>
+  <p class="lead">Кожна книга зберігається окремим файлом у папці <code>workbooks/</code> і оновлюється після кожної зміни.</p>
+  <form class="create" id="createForm">
+    <input id="newName" type="text" placeholder="Назва нової книги" maxlength="60" autocomplete="off" aria-label="Назва нової книги">
+    <select id="newKind" aria-label="Шаблон">
+      <option value="blank">Порожня книга</option>
+      <option value="budget">Бюджет (приклад)</option>
+      <option value="showcase">Продажі та підсумки (велика демо)</option>
+    </select>
+    <button class="primary" type="submit">Створити</button>
+    <button type="button" id="importBook" title="Завантажити книгу з файлу JSON, створеного кнопкою «Експорт JSON»">Імпорт JSON</button>
+    <input id="importFile" type="file" accept=".json,application/json" hidden>
+  </form>
+  <div id="message" role="status" aria-live="polite"></div>
+  <div class="cards" id="cards"></div>
+</main>
+<script src="home.js"></script>
+</body>
+</html>

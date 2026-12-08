@@ -24,6 +24,16 @@ final class DateFunctions {
     private DateFunctions() {
     }
 
+    /** Число діб від 1970-01-01 до першого числа місяця пролептичного григоріанського календаря; рік — довільний long. */
+    private static long epochDayOfFirst(long year, int month) {
+        long y = month <= 2 ? year - 1 : year;
+        long era = Math.floorDiv(y, 400L);
+        long yearOfEra = y - era * 400L;
+        long dayOfYear = (153L * (month > 2 ? month - 3 : month + 9) + 2) / 5;
+        long dayOfEra = yearOfEra * 365 + yearOfEra / 4 - yearOfEra / 100 + dayOfYear;
+        return Math.addExact(Math.multiplyExact(era, 146_097L), dayOfEra - 719_468L);
+    }
+
     static Arg date(EvalContext ctx, List<Ast> args) {
         if (args.size() != 3) {
             return Results.WRONG_ARITY;
@@ -38,9 +48,10 @@ final class DateFunctions {
         }
         try {
             long totalMonths = Math.addExact(Math.multiplyExact(parts[0], 12L), parts[1] - 1);
-            int year = Math.toIntExact(Math.floorDiv(totalMonths, 12L));
+            long year = Math.floorDiv(totalMonths, 12L);
             int month = (int) Math.floorMod(totalMonths, 12L) + 1;
-            LocalDate date = LocalDate.of(year, month, 1).plusDays(parts[2] - 1);
+            // дні додаються до числа діб, а не до LocalDate: проміжний рік може лежати поза його межами, а результат — у 1..9999
+            LocalDate date = LocalDate.ofEpochDay(Math.addExact(epochDayOfFirst(year, month), parts[2] - 1));
             if (date.getYear() < 1 || date.getYear() > 9999) {
                 return Results.error(ErrorValue.NUM);
             }

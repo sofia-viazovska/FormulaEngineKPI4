@@ -175,14 +175,15 @@ final class TextFunctions {
         if (old.isEmpty()) {
             return Results.of(parts[0]);
         }
-        // довжина результату відома до побудови: кількість замін помножена на різницю довжин (DEV-53)
+        // довжина результату в одиницях UTF-16 відома до побудови: кількість замін помножена на різницю довжин (DEV-53); точну
+        // довжину в кодових точках дає лише готовий текст (заміна може склеїти розділену сурогатну пару), її перевіряє реєстр функцій
         long matches = 0;
         for (int at = text.indexOf(old); at >= 0; at = text.indexOf(old, at + old.length())) {
             matches++;
         }
         long replaced = instance == 0 ? matches : (instance <= matches ? 1 : 0);
-        long length = TextValue.length(text) + replaced * ((long) TextValue.length(parts[2].value()) - TextValue.length(old));
-        if (!TextValue.fits(length)) {
+        long length = text.length() + replaced * ((long) parts[2].value().length() - old.length());
+        if (!TextValue.mayFit(length)) {
             return Results.error(formulaengine.value.ErrorValue.VALUE);
         }
         StringBuilder result = new StringBuilder();
@@ -224,7 +225,7 @@ final class TextFunctions {
             return Results.of(times);
         }
         double count = LibreRounding.approxFloor(n.value());
-        if (count < 0 || !TextValue.fits((long) Math.min(count, Integer.MAX_VALUE) * TextValue.length(t.value()))) {
+        if (count < 0 || !TextValue.mayFit((long) Math.min(count, Integer.MAX_VALUE) * t.value().length())) {
             return Results.error(formulaengine.value.ErrorValue.VALUE);
         }
         return Results.of(new TextValue(t.value().repeat((int) count)));

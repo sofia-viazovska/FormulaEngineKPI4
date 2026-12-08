@@ -380,6 +380,86 @@ class UndoRedoTest {
         assertThat(s.getValue("F1")).isEqualTo(num(2));
     }
 
+    // DEV-28: Збій і виклики слухача
+    @Test
+    void whenTheFailureHandlerThrowsForSeveralListenersTheFirstExceptionWinsAndTheOthersAreSuppressed() {
+        book.setListenerFailureHandler(failure -> {
+            throw new UnsupportedOperationException(failure.getMessage());
+        });
+        book.subscribe(changes -> {
+            throw new IllegalStateException("first");
+        });
+        book.subscribe(changes -> {
+            throw new IllegalStateException("second");
+        });
+        int[] counter = {0};
+        book.subscribe(changes -> counter[0]++);
+        assertThatThrownBy(() -> s.setCell("F1", "2"))
+                .isInstanceOf(UnsupportedOperationException.class)
+                .hasMessage("first")
+                .satisfies(thrown -> assertThat(thrown.getSuppressed()).hasSize(1).allSatisfy(x -> assertThat(x).hasMessage("second")));
+        assertThat(counter[0]).isEqualTo(1);
+    }
+
+    // DEV-28: Збій і виклики слухача
+    @Test
+    void theSameExceptionInstanceThrownByTheHandlerTwiceIsNotSuppressedByItself() {
+        UnsupportedOperationException same = new UnsupportedOperationException("same");
+        book.setListenerFailureHandler(failure -> {
+            throw same;
+        });
+        book.subscribe(changes -> {
+            throw new IllegalStateException("first");
+        });
+        book.subscribe(changes -> {
+            throw new IllegalStateException("second");
+        });
+        int[] counter = {0};
+        book.subscribe(changes -> counter[0]++);
+        assertThatThrownBy(() -> s.setCell("A1", "1")).isSameAs(same);
+        assertThat(same.getSuppressed()).isEmpty();
+        assertThat(counter[0]).isEqualTo(1);
+    }
+
+    // DEV-28: Збій і виклики слухача
+    @Test
+    void anErrorFromAListenerSkipsTheFailureHandlerReachesTheCallerAndKeepsTheChange() {
+        List<RuntimeException> handled = new ArrayList<>();
+        book.setListenerFailureHandler(handled::add);
+        boolean[] once = {true};
+        book.subscribe(changes -> {
+            if (once[0]) {
+                once[0] = false;
+                throw new StackOverflowError("injected");
+            }
+        });
+        assertThatThrownBy(() -> s.setCell("F1", "2")).isInstanceOf(StackOverflowError.class);
+        assertThat(handled).isEmpty();
+        assertThat(s.getValue("F1")).isEqualTo(num(2));
+        assertThat(s.setCell("F2", "3").isAccepted()).as("книга після цього працює").isTrue();
+    }
+
+    // DEV-28: Збій і виклики слухача
+    @Test
+    void aFailureOfTheHandlerLeavesTheBookReadyForTheNextMutationAndItsDelivery() {
+        book.setListenerFailureHandler(failure -> {
+            throw failure;
+        });
+        boolean[] fail = {true};
+        List<ChangeSet> received = new ArrayList<>();
+        book.subscribe(changes -> {
+            if (fail[0]) {
+                throw new IllegalStateException("once");
+            }
+        });
+        book.subscribe(received::add);
+        assertThatThrownBy(() -> s.setCell("F1", "2")).isInstanceOf(IllegalStateException.class);
+        fail[0] = false;
+        received.clear();
+        s.setCell("F2", "3");
+        assertThat(received).hasSize(1);
+    }
+
     /** Без обробника збій слухача не губиться мовчки: книга пише його в журнал з рівнем WARNING. */
     @Test
     void aFailingListenerWithoutAHandlerIsLoggedAsAWarning() {

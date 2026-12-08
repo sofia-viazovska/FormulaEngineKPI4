@@ -287,6 +287,18 @@ class FunctionsTest {
 
     // DEV-20: DATE
     @Test
+    void dateAddsDaysToTheMonthEvenWhenTheIntermediateYearLiesFarOutsideTheCalendar() {
+        // мільярд років з лишком — рівно 2 500 000 повних циклів григоріанського календаря по 146097 діб
+        assertThat(eval("DATE(1000000001;1;-365242499999)")).isEqualTo(eval("DATE(1;1;1)")).isEqualTo("-693593");
+        assertThat(eval("DATE(-1000000000;1;365242500000+1)")).isEqualTo("#NUM!");
+        assertThat(eval("DATE(1000000001;1;-365242500000)")).as("за день до першого року").isEqualTo("#NUM!");
+        assertThat(eval("DATE(9999;12;31)")).isEqualTo("2958465");
+        assertThat(eval("DATE(10000;1;-1)")).isEqualTo("2958464");
+        assertThat(eval("DATE(9223372036854775807;1;1)")).isEqualTo("#NUM!");
+    }
+
+    // DEV-20: DATE
+    @Test
     void dateTruncatesFractionsAndAcceptsMonthsAndDaysBeyondTheInt16RangeOfCalc() {
         // LibreOffice читає місяць і день як 16-бітне ціле: 32768 дає помилку, а майже 2 округлює до 2; ми відкидаємо дріб і не обмежуємо
         assertThat(eval("DATE(2000;1;1.9999999999999998)")).isEqualTo(eval("DATE(2000;1;1)"));
@@ -735,6 +747,12 @@ class FunctionsTest {
         assertThat(eval("MATCH(2;[.A1:.B1];1)", book)).isEqualTo("2");
         assertThat(eval("MATCH(3;[.A1:.B1];0)", book)).isEqualTo("#N/A");
         assertThat(eval("MATCH(2;[.A1:.D1];0)", book)).isEqualTo("2"); // діапазон ширший за використану область
+    }
+
+    @Test
+    void countifWithAnOmittedRangeIsAValueErrorNotACrash() {
+        assertThat(eval("COUNTIF(;1)")).isEqualTo("#VALUE!");
+        assertThat(eval("SUMIF(;1)")).isEqualTo("#VALUE!");
     }
 
     // DEV-47: пошук і критерії теж порівнюють числа точно (LibreOffice — наближено)

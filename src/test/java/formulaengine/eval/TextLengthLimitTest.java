@@ -197,4 +197,89 @@ class TextLengthLimitTest {
             assertThat(s.getValue(CellAddress.of(cell))).as(cell).isEqualTo(new TextValue("_".repeat(40_000)));
         }
     }
+
+    private static Value evaluate(String formula) {
+        Workbook wb = new Workbook();
+        Sheet s = wb.addSheet("S");
+        s.setCell("A1", "=" + formula);
+        return s.getValue(CellAddress.of("A1"));
+    }
+
+    /**
+     * DEV-53, DEV-59: {@code SUBSTITUTE} вираховує довжину результату до побудови (кількість замін × різницю довжин).
+     * Кожна складова цього обчислення має підтвердити себе на межі 32767: результат рівно 32767 приймається, 32768 — {@code #VALUE!}.
+     */
+    @ParameterizedTest(name = "{0} = {1}")
+    @org.junit.jupiter.params.provider.CsvSource(delimiter = '|', textBlock = """
+            LEN(SUBSTITUTE(REPT("a";32766);"a";"bb";1))                     | 32767
+            LEN(SUBSTITUTE(REPT("a";32767);"a";"bb";1))                     | #VALUE!
+            LEN(SUBSTITUTE(REPT("a";16383)&"b";"a";"bb"))                   | 32767
+            LEN(SUBSTITUTE(REPT("a";16383)&"bb";"a";"bb"))                  | #VALUE!
+            LEN(SUBSTITUTE(REPT("aa";16383)&"c";"aa";"b"))                  | 16384
+            LEN(SUBSTITUTE(REPT("a";32767);"a";"bb";32767))                 | #VALUE!
+            LEN(SUBSTITUTE(REPT("a";32767);"a";"bb";32768))                 | 32767
+            LEN(SUBSTITUTE(REPT("a";32765)&"b";"a";"bb";2))                 | 32767
+            LEN(SUBSTITUTE(REPT("a";32767);"b";"cc"))                       | 32767
+            LEN(SUBSTITUTE(REPT("a";32767);"a";"a"))                        | 32767
+            LEN(SUBSTITUTE("aaa"&REPT("b";32763);"aa";"aaa"))               | 32767
+            LEN(SUBSTITUTE("aaa"&REPT("b";32764);"aa";"aaa"))               | #VALUE!
+            LEN(SUBSTITUTE(REPT("😀";16383);"😀";"ab"))                      | 32766
+            LEN(SUBSTITUTE(REPT("😀";16384);"😀";"ab"))                      | #VALUE!
+            LEN(SUBSTITUTE(REPT("😀";20000);"😀";"a"))                       | 20000
+            LEN(SUBSTITUTE(REPT("a";32767);"a";"😀"))                        | 32767
+            LEN(SUBSTITUTE(REPT("a";32766)&"b";"b";"😀😀"))                  | #VALUE!
+            LEN(SUBSTITUTE(REPT("a";32765)&"b";"b";"😀😀"))                  | 32767
+            """)
+    void substituteChecksItsResultLengthExactlyAtTheLimit(String formula, String expected) {
+        Value v = evaluate(formula);
+        if (expected.startsWith("#")) {
+            assertThat(v).isEqualTo(ErrorValue.VALUE);
+        } else {
+            assertThat(v).isEqualTo(new NumberValue(Double.parseDouble(expected)));
+        }
+    }
+
+    private static Value evaluateOver(String a1, String formula) {
+        Workbook wb = new Workbook();
+        Sheet s = wb.addSheet("S");
+        s.setCell("A1", a1);
+        s.setCell("B1", "=" + formula);
+        return s.getValue(CellAddress.of("B1"));
+    }
+
+    /**
+     * Текст, побудований з частин, може склеїти розділену сурогатну пару: довжина в кодових точках тоді менша за суму довжин частин.
+     * Попередній підрахунок не вправі відхиляти результат, який насправді вміщується.
+     */
+    @Test
+    void aSurrogatePairJoinedAtASeamIsCountedAsOneCharacter() {
+        String seam = "\uDE00\uD83D"; // низький сурогат, потім високий: на стиках повторів утворюється пара
+        assertThat(evaluateOver(seam, "LEN(REPT([.A1];16384))")).isEqualTo(new NumberValue(16385));
+        assertThat(evaluateOver(seam, "LEN(REPT([.A1];32766))")).isEqualTo(new NumberValue(32767));
+        assertThat(evaluateOver(seam, "LEN(REPT([.A1];32767))")).isEqualTo(ErrorValue.VALUE);
+        assertThat(evaluateOver(seam, "LEN(REPT([.A1];40000))")).isEqualTo(ErrorValue.VALUE);
+    }
+
+    // DEV-53, DEV-59: SUBSTITUTE не відхиляє результат, що вміщується, навіть коли введений текст довший за ліміт або заміна склеює пару
+    @Test
+    void substituteAcceptsAResultThatFitsEvenWhenTheTypedInputIsLongerOrASubstitutionJoinsAPair() {
+        String filler = "b".repeat(32767);
+        assertThat(evaluateOver("a" + filler, "LEN(SUBSTITUTE([.A1];\"a\";\"\"))")).isEqualTo(new NumberValue(32767));
+        assertThat(evaluateOver("a" + filler, "LEN(SUBSTITUTE([.A1];\"a\";\"\";1))")).isEqualTo(new NumberValue(32767));
+        assertThat(evaluateOver("aa" + filler, "LEN(SUBSTITUTE([.A1];\"a\";\"\"))")).isEqualTo(new NumberValue(32767));
+        assertThat(evaluateOver("a" + filler, "LEN(SUBSTITUTE([.A1];\"a\";\"\";2))")).as("другого входження немає: текст не змінюється, а він довший за ліміт")
+                .isEqualTo(ErrorValue.VALUE);
+        String joins = "b".repeat(32766) + "\uD83Dx\uDE00";
+        assertThat(evaluateOver(joins, "LEN(SUBSTITUTE([.A1];\"x\";\"\"))")).as("високий і низький сурогати склеюються").isEqualTo(new NumberValue(32767));
+        assertThat(evaluateOver(joins, "LEN(SUBSTITUTE([.A1];\"x\";\"y\"))")).isEqualTo(ErrorValue.VALUE);
+    }
+
+    // DEV-53: попередній підрахунок не рахує заміну, якої не буде (номер входження більший за кількість збігів)
+    @Test
+    void substituteDoesNotCountAReplacementThatNeverHappens() {
+        String longReplacement = "r".repeat(70_000); // введений текст, довший за ліміт
+        assertThat(evaluateOver(longReplacement, "LEN(SUBSTITUTE(\"aaa\";\"a\";[.A1];5))")).isEqualTo(new NumberValue(3));
+        assertThat(evaluateOver(longReplacement, "LEN(SUBSTITUTE(\"aaa\";\"a\";[.A1];3))")).isEqualTo(ErrorValue.VALUE);
+        assertThat(evaluateOver(longReplacement, "LEN(SUBSTITUTE(\"aaa\";\"b\";[.A1]))")).isEqualTo(new NumberValue(3));
+    }
 }

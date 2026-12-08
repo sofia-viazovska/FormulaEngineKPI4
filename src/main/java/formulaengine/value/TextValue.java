@@ -30,4 +30,14 @@ public record TextValue(String value) implements Value {
     public static boolean fits(long length) {
         return length <= MAX_LENGTH;
     }
+
+    /**
+     * Чи може текст довжиною {@code utf16Length} одиниць UTF-16 вміститися в ліміт. Кодових точок не менше, ніж половина
+     * одиниць, і не більше, ніж одиниць (різниця — пари, які утворюються на стиках зі сторонніх сурогатів: розділена
+     * пара склеюється, коли текст будується з частин). Тож відповідь «ні» остаточна, а «так» ще не гарантія: точну
+     * довжину перевіряє {@link #computed} на виході. Так довжина результату рахується до його побудови, не помиляючись на стиках.
+     */
+    public static boolean mayFit(long utf16Length) {
+        return (utf16Length + 1) / 2 <= MAX_LENGTH;
+    }
 }

@@ -68,4 +68,11 @@ class CellAddressTest {
         assertThatThrownBy(() -> ColumnLetters.format(-1)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> ColumnLetters.format(CellAddress.MAX_COLUMN + 1)).isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void theMessageOfAMalformedAddressNamesTheWholeText() {
+        assertThatThrownBy(() -> CellAddress.of("A")).hasMessage("not an A1 address: A");
+        assertThatThrownBy(() -> CellAddress.of("1")).hasMessage("not an A1 address: 1");
+        assertThatThrownBy(() -> CellAddress.of("A1x")).hasMessage("not an A1 address: A1x");
+    }
 }

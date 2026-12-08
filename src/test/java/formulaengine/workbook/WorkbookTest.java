@@ -814,4 +814,24 @@ class WorkbookTest {
         assertThat(sheet.getValue("B2")).isEqualTo(new ErrorValue(ErrorCode.VALUE));
         assertThat(sheet.getValue("B3")).isEqualTo(new ErrorValue(ErrorCode.VALUE));
     }
+
+    // DEV-32: SUMIF і використана область
+    @Test
+    void sumifWithAnEmptyCriterionOverARangeThatLeavesTheGridInTheSumsIsARefError() {
+        for (String setup : new String[] {null, "=1/0"}) {
+            Workbook book = new Workbook();
+            Sheet c = book.addSheet("C");
+            if (setup != null) {
+                c.setCell("A1", setup);
+            }
+            c.setCell("D5", "=SUMIF([.A1:.B1];\"\";[.XFD1])");
+            c.setCell("D6", "=SUMIF([.A1:.A2];\"\";[.A1048576])");
+            c.setCell("D7", "=SUMIF([.A1:.B1];\"\";[.XFC1])");
+            c.setCell("D8", "=SUMIF([.A1:.A2];\"\";[.A1048575])");
+            assertThat(c.getValue("D5")).as("ширина виходить за сітку").isEqualTo(formulaengine.value.ErrorValue.REF);
+            assertThat(c.getValue("D6")).as("висота виходить за сітку").isEqualTo(formulaengine.value.ErrorValue.REF);
+            assertThat(c.getValue("D7")).as("ширина вміщується точно").isNotEqualTo(formulaengine.value.ErrorValue.REF);
+            assertThat(c.getValue("D8")).as("висота вміщується точно").isNotEqualTo(formulaengine.value.ErrorValue.REF);
+        }
+    }
 }

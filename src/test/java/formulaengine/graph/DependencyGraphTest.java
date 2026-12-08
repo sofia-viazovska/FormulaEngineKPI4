@@ -385,4 +385,16 @@ class DependencyGraphTest {
         // + вузли дерева діапазонів для рядків 1..3 (два вузли: [1..2] і [3]) 2 + порядок додавання 1
         assertThat(graph.retainedEntries()).isEqualTo(9);
     }
+
+    @Test
+    void aCellListedTwiceAmongTheChangedOnesIsExpandedOnlyOnce() {
+        DependencyGraph graph = new DependencyGraph();
+        graph.setFormula(key("C1"), List.of(dep("A1:A2")), false);
+        graph.resetRangesExamined();
+        graph.plan(List.of(key("A1")));
+        long once = graph.rangesExamined();
+        graph.resetRangesExamined();
+        graph.plan(List.of(key("A1"), key("A1")));
+        assertThat(graph.rangesExamined()).as("повтор у списку змінених не збільшує роботи").isEqualTo(once);
+    }
 }

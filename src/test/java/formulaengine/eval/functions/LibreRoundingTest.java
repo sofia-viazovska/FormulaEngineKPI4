@@ -191,4 +191,13 @@ class LibreRoundingTest {
         assertThat(LibreRounding.round(0x1p62, -5, Mode.CORRECTED)).as("розряди, яких у числі немає, не обмежують від'ємні знаки").isEqualTo(4.6116860184274E18);
         assertThat(LibreRounding.round(1e20, 2, Mode.CORRECTED)).isEqualTo(1e20);
     }
+
+    @Test
+    void modAndRoundKeepTheDifferencesAndDigitsThatTheApproximationMustNotErase() {
+        // різниця більша за поріг наближеної рівності лишається собою, а не стає нулем
+        assertThat(LibreRounding.mod(2.000000000000007, 2.0)).isEqualTo(7.105427357601002E-15);
+        // 10^308 множник ще скінченний: число лишається собою, а не стає #NUM!
+        assertThat(LibreRounding.roundNumber(2.1, 308, Mode.CORRECTED)).isEqualTo(2.1);
+        assertThat(LibreRounding.roundNumber(2.1, 309, Mode.CORRECTED)).isEqualTo(2.1);
+    }
 }

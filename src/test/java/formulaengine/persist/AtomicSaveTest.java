@@ -278,4 +278,42 @@ class AtomicSaveTest {
             throw new java.io.UncheckedIOException(e);
         }
     }
+
+    // DEV-55: Збереження файлу: модель збою
+    @Test
+    void aChainOfFortyLinksIsFollowedAndFortyOneIsRefused() throws IOException {
+        Path real = dir.resolve("real.json");
+        Files.writeString(real, "old");
+        Path previous = real;
+        Path last40 = null;
+        try {
+            for (int i = 1; i <= 41; i++) {
+                Path link = dir.resolve("link" + i);
+                Files.createSymbolicLink(link, previous.getFileName());
+                previous = link;
+                if (i == 40) {
+                    last40 = link;
+                }
+            }
+        } catch (UnsupportedOperationException | IOException cannotLink) {
+            assumeTrue(false, "символьні посилання недоступні");
+        }
+        sample("1").saveToFile(last40);
+        assertThat(Files.readString(real)).contains("\"1\"");
+        Path tooMany = previous;
+        assertThatThrownBy(() -> sample("2").saveToFile(tooMany)).isInstanceOf(IOException.class).hasMessageContaining("symbolic links");
+        assertThat(Files.readString(real)).contains("\"1\"");
+    }
+
+    // DEV-55: Збереження файлу: модель збою
+    @Test
+    void aFileSystemWithoutPosixPermissionsIsWrittenAsOftenAsNeeded() throws IOException {
+        Path zip = dir.resolve("archive.zip");
+        try (java.nio.file.FileSystem fs = java.nio.file.FileSystems.newFileSystem(zip, java.util.Map.of("create", "true"))) {
+            Path inside = fs.getPath("/book.json");
+            sample("1").saveToFile(inside);
+            sample("2").saveToFile(inside);
+            assertThat(Files.readString(inside)).contains("\"2\"");
+        }
+    }
 }

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="uk">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Formula Engine</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1><a class="logo" href="/" title="Усі книги" aria-label="Усі книги">ƒ</a>
+    <span class="crumbs"><a href="/">Усі книги</a><span class="muted"> / </span><b id="bookName"></b></span></h1>
+  <div class="toolbar" role="toolbar" aria-label="Операції">
+    <button id="undo" class="icon" aria-label="Скасувати (Ctrl+Z)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/></svg></button>
+    <button id="redo" class="icon" aria-label="Повторити (Ctrl+Y)"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/></svg></button>
+    <span class="sep"></span>
+    <button id="addRow" class="icon" aria-label="Вставити рядок перед виділеним"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="12" height="5" rx="1"/><rect x="3" y="14" width="12" height="5" rx="1"/><path d="M19 9v6M16 12h6"/></svg></button>
+    <button id="delRow" class="icon" aria-label="Видалити виділений рядок"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="12" height="5" rx="1"/><rect x="3" y="14" width="12" height="5" rx="1"/><path d="M16 12h6"/></svg></button>
+    <button id="addCol" class="icon" aria-label="Вставити колонку перед виділеною"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="5" height="12" rx="1"/><rect x="14" y="3" width="5" height="12" rx="1"/><path d="M12 16.5v5M9.5 19h5"/></svg></button>
+    <button id="delCol" class="icon" aria-label="Видалити виділену колонку"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="3" width="5" height="12" rx="1"/><rect x="14" y="3" width="5" height="12" rx="1"/><path d="M9.5 19h5"/></svg></button>
+    <span class="sep"></span>
+    <button id="fillDown" class="icon" aria-label="Заповнити вниз від виділеної клітинки до вказаної адреси"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v13M6.5 11 12 16.5 17.5 11M5 21h14"/></svg></button>
+    <button id="addSheet" class="icon" aria-label="Додати аркуш"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M12 11v6M9 14h6"/></svg></button>
+    <span class="sep"></span>
+    <button id="saveVersion" class="icon" aria-label="Зберегти версію"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h10v18l-5-4-5 4z"/></svg></button>
+    <button id="export" class="icon" aria-label="Експорт JSON: зберегти книгу з усіма версіями у файл"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v5h14v-5"/></svg></button>
+    <button id="import" class="icon" aria-label="Імпорт JSON: завантажити книгу з файлу, створеного експортом"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11M7.5 10.5 12 15l4.5-4.5M5 15v5h14v-5"/></svg></button>
+    <input id="file" type="file" accept=".json,application/json" hidden>
+  </div>
+</header>
+
+<div class="formula-bar">
+  <output id="address" aria-label="Адреса клітинки">A1</output>
+  <div class="hl" id="barWrap">
+    <div class="mirror" id="barMirror" aria-hidden="true"></div>
+    <input id="bar" type="text" spellcheck="false" autocomplete="off" aria-label="Вміст клітинки"
+           placeholder="Число, текст або формула, наприклад =SUM([.A1:.A3])">
+  </div>
+</div>
+<div id="message" role="status" aria-live="polite"></div>
+<div id="deps" aria-live="polite"></div>
+
+<main>
+  <section class="grid-wrap" id="gridWrap"><table id="grid"></table></section>
+  <aside>
+    <div class="tabs" role="tablist">
+      <button role="tab" id="tabHistory" aria-selected="true">Історія</button>
+      <button role="tab" id="tabVersions" aria-selected="false">Версії</button>
+      <button role="tab" id="tabRecalc" aria-selected="false">Перерахунок</button>
+    </div>
+    <div id="panelHistory" role="tabpanel"></div>
+    <div id="panelVersions" role="tabpanel" hidden></div>
+    <div id="panelRecalc" role="tabpanel" hidden></div>
+  </aside>
+</main>
+
+<nav class="sheets" id="sheets" aria-label="Аркуші"></nav>
+<script src="app.js"></script>
+</body>
+</html>
