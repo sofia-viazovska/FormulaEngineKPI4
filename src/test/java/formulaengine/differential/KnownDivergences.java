@@ -42,11 +42,12 @@ final class KnownDivergences {
         if (named.isPresent()) {
             return named;
         }
+        String closure = closure(mismatch);
         if (mismatch.ours() instanceof ErrorValue ours && mismatch.theirs() instanceof Observed.Error theirs
-                && INTERNAL_CODES.getOrDefault(theirs.literal(), Set.of()).contains(ours.code())) {
+                && INTERNAL_CODES.getOrDefault(theirs.literal(), Set.of()).contains(ours.code())
+                && canRaiseInternalCode(closure, theirs.literal(), ours.code())) {
             return Optional.of("DEV-36");
         }
-        String closure = closure(mismatch);
         if (readsLogicalCell(mismatch) && logicalCellsAsNumbersAgree(mismatch)) {
             // клітинка з логічним значенням: у LibreOffice це число 1/0 з форматом (DEV-41, DEV-45, DEV-57)
             if (mismatch.ours() instanceof TextValue) {
@@ -64,8 +65,7 @@ final class KnownDivergences {
         }
         // DEV-46: LibreOffice розрізняє регістр у порівнянні тексту
         if (mismatch.ours() instanceof LogicalValue && mismatch.theirs() instanceof Observed.Bool
-                && (closure.contains("UPPER(") || closure.contains("LOWER("))
-                && (closure.contains("=") || closure.contains("<") || closure.contains(">"))) { // лише порівняння тексту, а не будь-який логічний результат
+                && comparesCaseFoldedText(closure)) { // лише порівняння з UPPER/LOWER як операндом, а не будь-який логічний результат
             return Optional.of("DEV-46");
         }
         // DEV-42: число як текст — ми пишемо найкоротший запис, що читається назад, LibreOffice округлює до 15 цифр
@@ -74,6 +74,160 @@ final class KnownDivergences {
             return Optional.of("DEV-42");
         }
         return Optional.empty();
+    }
+
+    /** Функції, що самі ніколи не повертають помилки: внутрішній код LibreOffice з них не виникає (R10, знахідка 2). */
+    private static final Set<String> NEVER_ERROR = Set.of("ISBLANK", "ISERROR", "ISNUMBER", "ISTEXT", "COUNT", "COUNTA", "COUNTBLANK",
+            "TRUE", "FALSE");
+
+    /** Агрегати: коди LibreOffice дають лише з текстом чи посиланням в аргументах ({@code MIN(1;"abc")} — {@code Err:504}). */
+    private static final Set<String> NUMERIC_AGGREGATES = Set.of("SUM", "AVERAGE", "MIN", "MAX", "MEDIAN");
+
+    private static final Pattern FUNCTION_NAME = Pattern.compile("([A-Z][A-Z0-9.]*)\\(");
+
+    /** Текст формули без вмісту рядкових літералів: оператори й дужки всередині лапок не належать формулі. */
+    static String withoutLiterals(String formula) {
+        return formula.replaceAll("\"[^\"]*\"", "\"\"");
+    }
+
+    /**
+     * Які функції в формулі можуть дати саме таку пару «внутрішній код LibreOffice → наша помилка». Таблиця зведена з усього
+     * корпусу (підібрані, сценарні й випадкові формули, LibreOffice 26.8): {@code Err:502} → {@code #NUM!} там завжди йшов від
+     * кореня з від'ємного чи {@code DATE}, → {@code #VALUE!} від {@code LEFT/MID/RIGHT/REPT/SUBSTITUTE} та пошуку, {@code Err:504}
+     * від {@code MATCH}, {@code MIN} тощо. Пара без запису в таблиці (інші коди) вимагає хоч однієї функції не з
+     * {@link #NEVER_ERROR}. Нова розбіжність пари, джерела якої в формулі немає, не прощається, а має бути названа в сценарії.
+     */
+    private static final Map<String, Set<String>> RAISERS = Map.of(
+            "Err:502/NUM", Set.of("SQRT", "DATE", "LARGE", "SMALL", "^"),
+            "Err:502/VALUE", Set.of("LEFT", "RIGHT", "MID", "REPT", "SUBSTITUTE", "FIND", "VLOOKUP", "INDEX", "MATCH", "SUMPRODUCT"),
+            "Err:504/VALUE", Set.of("MATCH", "VLOOKUP", "INDEX", "MIN", "MAX", "SUM", "AVERAGE", "MEDIAN"),
+            "Err:504/NA", Set.of("MATCH", "VLOOKUP", "INDEX"),
+            "Err:504/REF", Set.of("INDEX", "VLOOKUP", "MATCH"));
+
+    /**
+     * DEV-36 прощає пару «внутрішній код LibreOffice / наша помилка» лише коли в формулі (разом з формулами, на які вона
+     * посилається) є функція, здатна таку пару породити ({@link #RAISERS}). Агрегати ({@link #NUMERIC_AGGREGATES}) над самими
+     * числовими літералами, як {@code SUM(1;2)}, не можуть: їм потрібні текст чи посилання. Пара без запису в таблиці: будь-яка
+     * функція не з {@link #NEVER_ERROR}; формула без функцій (оператори, посилання) лишається в області правила.
+     */
+    static boolean canRaiseInternalCode(String closure, String literal, ErrorCode ours) {
+        String text = withoutLiterals(closure);
+        boolean numericOnly = closure.indexOf('"') < 0 && closure.indexOf('[') < 0;
+        Set<String> raisers = RAISERS.get(literal + "/" + ours);
+        Matcher m = FUNCTION_NAME.matcher(text);
+        boolean any = false;
+        if (raisers != null && raisers.contains("^") && text.indexOf('^') >= 0) {
+            return true;
+        }
+        while (m.find()) {
+            any = true;
+            String name = m.group(1);
+            if (raisers != null) {
+                if (raisers.contains(name) && !(numericOnly && NUMERIC_AGGREGATES.contains(name))) {
+                    return true;
+                }
+            } else if (!NEVER_ERROR.contains(name) && !(numericOnly && NUMERIC_AGGREGATES.contains(name))) {
+                return true;
+            }
+        }
+        return raisers == null && !any;
+    }
+
+    /**
+     * DEV-46 стосується порівняння тексту з урахуванням регістру, тож виклик {@code UPPER}/{@code LOWER} має бути частиною
+     * операнда порівняння: оператор {@code = <> < > <= >=} стоїть у тому ж сегменті аргументів або в сегменті групувальної
+     * дужки, що охоплює виклик (через {@code &} і дужки групування), але не за межею виклику іншої функції. Оператор усередині
+     * рядка-критерію ({@code ">1"}) чи над {@code LEN(UPPER(x))>0} не рахується: там регістр порівняння не міняє.
+     */
+    static boolean comparesCaseFoldedText(String closure) {
+        String text = withoutLiterals(closure);
+        Matcher m = Pattern.compile("(UPPER|LOWER)\\(").matcher(text);
+        while (m.find()) {
+            int position = m.start();
+            while (true) {
+                int open = enclosingOpen(text, position);
+                int from = open + 1;
+                int to = open < 0 ? text.length() : matchingClose(text, open);
+                int segmentStart = segmentBoundary(text, from, position, true);
+                int segmentEnd = segmentBoundary(text, position, to, false);
+                if (hasOperatorAtTopLevel(text, segmentStart, segmentEnd)) {
+                    return true;
+                }
+                boolean grouping = open >= 0 && (open == 0 || !Character.isLetterOrDigit(text.charAt(open - 1)) && text.charAt(open - 1) != '.');
+                if (!grouping) {
+                    break;
+                }
+                position = open;
+            }
+        }
+        return false;
+    }
+
+    /** Індекс відкритої дужки, що охоплює {@code position}; −1 на верхньому рівні. */
+    private static int enclosingOpen(String text, int position) {
+        int depth = 0;
+        for (int i = position - 1; i >= 0; i--) {
+            char c = text.charAt(i);
+            if (c == ')') {
+                depth++;
+            } else if (c == '(') {
+                if (depth == 0) {
+                    return i;
+                }
+                depth--;
+            }
+        }
+        return -1;
+    }
+
+    private static int matchingClose(String text, int open) {
+        int depth = 0;
+        for (int i = open; i < text.length(); i++) {
+            char c = text.charAt(i);
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            if (depth == 0) {
+                return i;
+            }
+        }
+        return text.length();
+    }
+
+    /** Найближчий {@code ;} рівня {@code from..to} (на глибині 0 щодо нього) до {@code position}; інакше межа діапазону. */
+    private static int segmentBoundary(String text, int a, int b, boolean backwards) {
+        int depth = 0;
+        if (backwards) { // від position=b назад до a
+            for (int i = b - 1; i >= a; i--) {
+                char c = text.charAt(i);
+                depth += c == ')' ? 1 : c == '(' ? -1 : 0;
+                if (c == ';' && depth == 0) {
+                    return i + 1;
+                }
+            }
+            return a;
+        }
+        for (int i = a; i < b; i++) {
+            char c = text.charAt(i);
+            depth += c == '(' ? 1 : c == ')' ? -1 : 0;
+            if (c == ';' && depth == 0) {
+                return i;
+            }
+        }
+        return b;
+    }
+
+    private static boolean hasOperatorAtTopLevel(String text, int from, int to) {
+        int depth = 0;
+        for (int i = from; i < to; i++) {
+            char c = text.charAt(i);
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+            } else if (depth == 0 && "=<>".indexOf(c) >= 0) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

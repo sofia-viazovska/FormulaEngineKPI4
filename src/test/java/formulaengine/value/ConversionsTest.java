@@ -2,6 +2,9 @@ package formulaengine.value;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import formulaengine.ref.CellAddress;
+import formulaengine.workbook.Sheet;
+import formulaengine.workbook.Workbook;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 
@@ -82,5 +85,29 @@ class ConversionsTest {
         for (ErrorCode code : ErrorCode.values()) {
             assertThat(ErrorCode.fromLiteral(code.literal())).contains(code);
         }
+    }
+
+    /** Записи, які LibreOffice читає як число, а ми ні (DEV-79). */
+    private static final List<String> NOT_NUMBERS = List.of("5.", "1.", "5.e1", "\u00A05\u00A0", "5%", "50 %", "$5", "(5)", "5-", "1/2", "1e400");
+
+    // DEV-79: розбір тексту як числа один для арифметики, критеріїв і введення; усі ці записи відхиляються в усіх трьох місцях
+    @Test
+    void textsLibreOfficeReadsAsNumbersAreRejectedAtEveryParsingSite() {
+        for (String text : NOT_NUMBERS) {
+            assertThat(NumberText.parse(text)).as(text).isEmpty();
+            assertThat(Conversions.toNumber(new TextValue(text))).as("арифметика: " + text).isEqualTo(VALUE_ERROR);
+            Workbook wb = new Workbook();
+            Sheet s = wb.addSheet("S");
+            s.setCell("A1", text);
+            assertThat(s.getValue(CellAddress.of("A1"))).as("введення: " + text).isEqualTo(new TextValue(text));
+            s.setCell("B1", 5 + "");
+            s.setCell("C1", "=COUNTIF([.B1:.B1];[.A1])");
+            assertThat(s.getValue(CellAddress.of("C1"))).as("критерій: " + text).isEqualTo(new NumberValue(0));
+        }
+        // чотири записи, що ми читаємо, як і LibreOffice: межі правила DEV-03
+        assertThat(NumberText.parse(" 5 ")).hasValue(5);
+        assertThat(NumberText.parse("+5")).hasValue(5);
+        assertThat(NumberText.parse("-5")).hasValue(-5);
+        assertThat(NumberText.parse("5.5e1")).hasValue(55);
     }
 }

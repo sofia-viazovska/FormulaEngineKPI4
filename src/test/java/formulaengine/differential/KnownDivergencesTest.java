@@ -46,4 +46,35 @@ class KnownDivergencesTest {
         assertThat(KnownDivergences.secondArgument("F(1;2);G(\";\";3))", 0)).isEqualTo("G(\";\";3)");
         assertThat(KnownDivergences.secondArgument("1)", 0)).isNull();
     }
+
+    // DEV-46: оператор у рядку-критерії чи далеко від UPPER/LOWER не робить розбіжність поясненою (R10, знахідка 2)
+    @Test
+    void theCaseRuleNeedsAnUpperOrLowerCallThatIsAnOperandOfAComparison() {
+        assertThat(KnownDivergences.comparesCaseFoldedText("=UPPER([.A1])=\"X\"")).isTrue();
+        assertThat(KnownDivergences.comparesCaseFoldedText("=\"x\"<>LOWER([.A1])")).isTrue();
+        assertThat(KnownDivergences.comparesCaseFoldedText("=AND(ISBLANK([.A1]);COUNTIF([.A1:.A2];\">1\")>0;LEN(UPPER(\"x\"))>0)")).isFalse();
+        assertThat(KnownDivergences.comparesCaseFoldedText("=IF(UPPER(\"a=b\");1;2)")).isFalse();
+        var probe = new DifferentialTest.Mismatch(new Scenario("R", Map.of("A1", "5"), List.of("=AND(ISBLANK([.A1]);COUNTIF([.A1:.A2];\">1\")>0;LEN(UPPER(\"x\"))>0)")),
+                "E1", "=AND(ISBLANK([.A1]);COUNTIF([.A1:.A2];\">1\")>0;LEN(UPPER(\"x\"))>0)",
+                formulaengine.value.LogicalValue.TRUE, new Observed.Bool(0));
+        assertThat(KnownDivergences.explain(probe)).isEmpty();
+    }
+
+    // DEV-36: пара кодів прощається лише формулі, що має функцію, здатну її породити (R10, знахідка 2)
+    @Test
+    void theInternalCodeRuleForgivesAPairOnlyWhenTheFormulaHasAFunctionThatCanRaiseIt() {
+        assertThat(KnownDivergences.explain(mismatch("=SUM(1;2)", ErrorValue.NUM, "Err:502"))).isEmpty();
+        assertThat(KnownDivergences.explain(mismatch("=SUM(1;2)", ErrorValue.DIV0, "Err:502"))).isEmpty();
+        assertThat(KnownDivergences.explain(mismatch("=SQRT(-1)", ErrorValue.NUM, "Err:502"))).contains("DEV-36");
+        assertThat(KnownDivergences.explain(mismatch("=REPT(\"a\";-1)", ErrorValue.VALUE, "Err:502"))).contains("DEV-36");
+        // функція, що не вміє давати #NUM!, не пояснює пару Err:502 → #NUM!
+        assertThat(KnownDivergences.explain(mismatch("=LEFT(\"a\";1)", ErrorValue.NUM, "Err:502"))).isEmpty();
+        assertThat(KnownDivergences.explain(mismatch("=MID(\"a\";1;1)", ErrorValue.NUM, "Err:502"))).isEmpty();
+        // і навпаки: SQRT не пояснює #VALUE!
+        assertThat(KnownDivergences.explain(mismatch("=SQRT(4)", ErrorValue.VALUE, "Err:502"))).isEmpty();
+        assertThat(KnownDivergences.explain(mismatch("=MATCH(1;[.A1:.A2];0)", ErrorValue.NA, "Err:504"))).contains("DEV-36");
+        assertThat(KnownDivergences.explain(mismatch("=MIN(1;\"abc\")", ErrorValue.VALUE, "Err:504"))).contains("DEV-36");
+        assertThat(KnownDivergences.explain(mismatch("=MIN(1;2)", ErrorValue.VALUE, "Err:504"))).isEmpty();
+        assertThat(KnownDivergences.explain(mismatch("=(-8)^(1/3)", ErrorValue.NUM, "Err:502"))).contains("DEV-36");
+    }
 }

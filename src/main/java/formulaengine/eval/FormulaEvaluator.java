@@ -147,8 +147,9 @@ public final class FormulaEvaluator implements Evaluator {
             if (!(b instanceof TextValue tb)) {
                 return b;
             }
-            long length = (long) TextValue.length(ta.value()) + TextValue.length(tb.value());
-            return TextValue.fits(length) ? new TextValue(ta.value() + tb.value()) : ErrorValue.VALUE;
+            // довжина в кодових точках точна лише для склеєного тексту: розділена сурогатна пара на стику (A1 = "\uD83D",
+            // A2 = "\uDE00") — одна кодова точка, тож довжини частин не складаються (DEV-59); виділення пам'яті обмежене сумою вхідних
+            return TextValue.computed(ta.value() + tb.value());
         }
 
         private static Value arithmetic(Ast.BinaryOp op, Value left, Value right) {

@@ -20,15 +20,10 @@ public record TextValue(String value) implements Value {
     /**
      * Перевірка довжини тексту, побудованого функцією: довший за {@link #MAX_LENGTH} стає {@code #VALUE!}. Її викликає
      * реєстр функцій для результату кожної функції, тож окрема функція про ліміт не знає; функції, що можуть
-     * побудувати величезний текст, спершу рахують довжину ({@link #fits}) і не будують його, якщо він не вміститься.
+     * побудувати величезний текст, спершу рахують довжину ({@link #mayFit}) і не будують його, якщо він не вміститься.
      */
     public static Value computed(String text) {
         return text.length() <= MAX_LENGTH || length(text) <= MAX_LENGTH ? new TextValue(text) : ErrorValue.VALUE;
-    }
-
-    /** Чи вміщується текст такої довжини (у символах); рахується в {@code long}, щоб добуток не переповнювався. */
-    public static boolean fits(long length) {
-        return length <= MAX_LENGTH;
     }
 
     /**

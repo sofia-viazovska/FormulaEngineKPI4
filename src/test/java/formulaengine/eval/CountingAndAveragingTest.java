@@ -145,4 +145,16 @@ class CountingAndAveragingTest {
         assertThat(eval("SUMIF([.A1:.A4];\"<>\";[.C1:.C4])", book)).isEqualTo("5");
         assertThat(eval("AVERAGEIF([.A1:.A4];\"\";[.C1:.C4])*3", book)).as("(1 + 2 + 8) / 3 × 3").isEqualTo("11");
     }
+
+    // DEV-37: критерій "" не збігається з числом і з непорожнім текстом (кожна гілка умови окремо: R10, вцілілі Criterion:100)
+    @Test
+    void anEmptyCriterionRejectsNumbersAndNonEmptyTextOneKindAtATime() {
+        MapBook numbers = MapBook.cells("A1", 5);
+        assertThat(eval("COUNTIF([.A1:.A1];\"\")", numbers)).as("число").isEqualTo("0");
+        MapBook text = MapBook.cells("A1", "x");
+        assertThat(eval("COUNTIF([.A1:.A1];\"\")", text)).as("непорожній текст").isEqualTo("0");
+        MapBook emptyText = MapBook.cells("A1", "");
+        assertThat(eval("COUNTIF([.A1:.A1];\"\")", emptyText)).as("порожній текст").isEqualTo("1");
+        assertThat(eval("COUNTIF([.A1:.A1];\"\")", MapBook.cells("A2", 1))).as("порожня клітинка").isEqualTo("1");
+    }
 }

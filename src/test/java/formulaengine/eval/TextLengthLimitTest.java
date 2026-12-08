@@ -73,6 +73,34 @@ class TextLengthLimitTest {
         }
     }
 
+    /**
+     * Узагальнення знахідки R10 про {@code &}: той самий ліміт для кожної текстової формули, коли в самому вході пари сурогатів
+     * утворюються на швах повторів (низький сурогат, потім високий), тож довжина в кодових точках не дорівнює ні кількості
+     * одиниць UTF-16, ні сумі довжин частин. Межа тримається за справжньою кількістю кодових точок.
+     */
+    @ParameterizedTest(name = "{0} над текстом із {1} кодових точок і швами сурогатів")
+    @MethodSource("seamCases")
+    void theLimitFollowsTheRealCodePointCountWhenPairsFormAtSeams(String formula, int codePoints) {
+        Workbook wb = new Workbook();
+        Sheet s = wb.addSheet("S");
+        String input = "\uDE00" + "\uD83D\uDE00".repeat(codePoints - 2) + "\uD83D"; // 1 + (n − 2) + 1 кодових точок
+        assertThat(TextValue.length(input)).isEqualTo(codePoints);
+        s.setCell("A1", input);
+        s.setCell("B1", "=" + formula);
+        Value result = s.getValue(CellAddress.of("B1"));
+        assertThat(result).isEqualTo(codePoints <= LIMIT ? new TextValue(input) : ErrorValue.VALUE);
+    }
+
+    static Stream<org.junit.jupiter.params.provider.Arguments> seamCases() {
+        Stream.Builder<org.junit.jupiter.params.provider.Arguments> all = Stream.builder();
+        for (String formula : TEXT_FORMULAS) {
+            for (int codePoints : new int[] {LIMIT - 1, LIMIT, LIMIT + 1}) {
+                all.add(org.junit.jupiter.params.provider.Arguments.of(formula, codePoints));
+            }
+        }
+        return all.build();
+    }
+
     /** Власне обрізання (а не повернення всього тексту): результат довжини n вміщується тоді й лише тоді, коли n ≤ 32767. */
     @ParameterizedTest(name = "{0} з {1} символів")
     @MethodSource("cuts")
@@ -272,6 +300,57 @@ class TextLengthLimitTest {
         String joins = "b".repeat(32766) + "\uD83Dx\uDE00";
         assertThat(evaluateOver(joins, "LEN(SUBSTITUTE([.A1];\"x\";\"\"))")).as("високий і низький сурогати склеюються").isEqualTo(new NumberValue(32767));
         assertThat(evaluateOver(joins, "LEN(SUBSTITUTE([.A1];\"x\";\"y\"))")).isEqualTo(ErrorValue.VALUE);
+    }
+
+    /**
+     * Збіг на самому початку тексту і єдиний збіг, який замінюють за номером входження, входять у попередній підрахунок:
+     * інакше довжина результату завищується (65536 одиниць замість 35536) і коректний результат відкидається. Це не «лише
+     * ресурси»: відповідь змінюється (R10, знахідка 3; мутанти TextFunctions:181 і :184).
+     */
+    @Test
+    void substituteCountsAMatchAtTheStartAndTheOnlyNumberedMatch() {
+        Workbook wb = new Workbook();
+        Sheet s = wb.addSheet("S");
+        s.setCell("B1", "a".repeat(30_000));
+        s.setCell("A1", "a".repeat(30_000) + "😀".repeat(17_768)); // введений текст понад ліміт
+        s.setCell("C1", "=LEN(SUBSTITUTE([.A1];[.B1];\"\"))");
+        s.setCell("C2", "=LEN(SUBSTITUTE([.A1];[.B1];\"\";1))");
+        s.setCell("C3", "=LEN(SUBSTITUTE([.A1];[.B1];\"\";2))"); // другого входження немає: текст довший за ліміт лишається як є
+        assertThat(s.getValue(CellAddress.of("C1"))).isEqualTo(new NumberValue(17_768));
+        assertThat(s.getValue(CellAddress.of("C2"))).isEqualTo(new NumberValue(17_768));
+        assertThat(s.getValue(CellAddress.of("C3"))).isEqualTo(ErrorValue.VALUE);
+    }
+
+    // DEV-59: оператор & не складає довжини частин окремо: розділена сурогатна пара на стику — одна кодова точка (R10, знахідка 1)
+    @Test
+    void concatenationJoiningASplitSurrogatePairCountsItAsOneCharacter() {
+        Workbook wb = new Workbook();
+        Sheet s = wb.addSheet("S");
+        s.setCell("A1", "\uD83D");
+        s.setCell("A2", "\uDE00");
+        s.setCell("B1", "=LEN(REPT([.A1];32767)&[.A2])");
+        s.setCell("B2", "=LEN(REPT([.A1];32766)&[.A2])");
+        s.setCell("B3", "=LEN(REPT([.A1];32768)&[.A2])");
+        s.setCell("B4", "=LEN([.A1]&[.A2])");
+        assertThat(s.getValue(CellAddress.of("B1"))).isEqualTo(new NumberValue(32_767));
+        assertThat(s.getValue(CellAddress.of("B2"))).isEqualTo(new NumberValue(32_766));
+        assertThat(s.getValue(CellAddress.of("B3"))).isEqualTo(ErrorValue.VALUE);
+        assertThat(s.getValue(CellAddress.of("B4"))).isEqualTo(new NumberValue(1));
+    }
+
+    /**
+     * DEV-53: результат заміни, що не вміщується, відкидається до побудови. Без попередньої перевірки (мутант TextFunctions:186,
+     * названий «лише ресурси») цей виклик почав би будувати текст із 2,5·10⁹ символів і впав би з нестачею пам'яті замість
+     * {@code #VALUE!}: ресурс тут і є спостережна різниця.
+     */
+    @Test
+    void aSubstitutionWhoseResultWouldBeGigabytesIsRefusedWithoutBeingBuilt() {
+        Workbook wb = new Workbook();
+        Sheet s = wb.addSheet("S");
+        s.setCell("A1", "a".repeat(50_000));
+        s.setCell("A2", "b".repeat(50_000));
+        s.setCell("B1", "=SUBSTITUTE([.A1];\"a\";[.A2])");
+        assertThat(s.getValue(CellAddress.of("B1"))).isEqualTo(ErrorValue.VALUE);
     }
 
     // DEV-53: попередній підрахунок не рахує заміну, якої не буде (номер входження більший за кількість збігів)

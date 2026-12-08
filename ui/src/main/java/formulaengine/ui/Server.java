@@ -25,11 +25,21 @@ public final class Server {
 
     private static final String BOOK_PREFIX = "/api/b/";
 
+    /** Найбільше тіло запиту: знімок книги з імпорту; більше — 413, а не читання в пам'ять без меж. */
+    static final int MAX_BODY_BYTES = 8 * 1024 * 1024;
+
     private final Library library;
     private final HttpServer http;
 
+    private final int maxBody;
+
     Server(Library library, int port) throws IOException {
+        this(library, port, MAX_BODY_BYTES);
+    }
+
+    Server(Library library, int port, int maxBody) throws IOException {
         this.library = library;
+        this.maxBody = maxBody;
         this.http = HttpServer.create(new InetSocketAddress("127.0.0.1", port), 0);
         http.createContext("/", this::handle);
     }
@@ -90,7 +100,8 @@ public final class Server {
     private void handle(HttpExchange exchange) throws IOException {
         try (exchange) {
             String path = exchange.getRequestURI().getPath();
-            Response response = path.startsWith("/api/") ? api(exchange, path) : resource(path);
+            Response response = foreignOrigin(exchange) ? Response.error(403, "forbidden: foreign Host or Origin")
+                    : path.startsWith("/api/") ? api(exchange, path) : resource(path);
             exchange.getResponseHeaders().set("Content-Type", response.contentType());
             exchange.getResponseHeaders().set("Cache-Control", "no-store");
             response.headers().forEach((name, value) -> exchange.getResponseHeaders().set(name, value));
@@ -104,8 +115,31 @@ public final class Server {
         }
     }
 
+    /**
+     * Сервер слухає лише 127.0.0.1, та цього мало: чужа сторінка в браузері користувача може слати запити на 127.0.0.1 (CSRF) або
+     * підмінити ім'я хоста на адресу сервера (DNS rebinding). Тому {@code Host} має бути адресою цього сервера, а {@code Origin},
+     * якщо він є, — його ж походженням.
+     */
+    private boolean foreignOrigin(HttpExchange exchange) {
+        int port = port();
+        java.util.List<String> hosts = java.util.List.of("127.0.0.1:" + port, "localhost:" + port);
+        String host = exchange.getRequestHeaders().getFirst("Host");
+        if (host == null || !hosts.contains(host.toLowerCase(java.util.Locale.ROOT))) {
+            return true;
+        }
+        String origin = exchange.getRequestHeaders().getFirst("Origin");
+        return origin != null && hosts.stream().noneMatch(h -> origin.equalsIgnoreCase("http://" + h));
+    }
+
     private Response api(HttpExchange exchange, String path) throws IOException {
-        byte[] body = exchange.getRequestBody().readAllBytes();
+        String declared = exchange.getRequestHeaders().getFirst("Content-Length");
+        if (declared != null && declared.matches("\\d+") && (declared.length() > 9 || Long.parseLong(declared) > maxBody)) {
+            return Response.error(413, "request body is larger than " + maxBody + " bytes");
+        }
+        byte[] body = exchange.getRequestBody().readNBytes(maxBody + 1);
+        if (body.length > maxBody) {
+            return Response.error(413, "request body is larger than " + maxBody + " bytes");
+        }
         String method = exchange.getRequestMethod();
         Map<String, String> query = parseQuery(exchange.getRequestURI().getRawQuery());
         try {

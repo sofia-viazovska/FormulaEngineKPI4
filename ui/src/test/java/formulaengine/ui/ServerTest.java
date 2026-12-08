@@ -126,4 +126,48 @@ class ServerTest {
         assertThat(Json.write(List.of(1, 2L, 1.5, true, "x"))).isEqualTo("[1,2,1.5,true,\"x\"]");
         assertThat(Json.write(java.util.Arrays.asList("a", null))).isEqualTo("[\"a\",null]");
     }
+
+    // R10 (не досліджено рецензентом): CSRF з чужої сторінки, DNS rebinding і тіло запиту без меж
+    @Test
+    void aRequestWithAForeignOriginIsRefusedAndOneFromTheServerItselfIsServed() throws Exception {
+        String base = "http://127.0.0.1:" + server.port();
+        HttpRequest foreign = HttpRequest.newBuilder(URI.create(base + "/api/books")).header("Origin", "https://evil.example").GET().build();
+        assertThat(client.send(foreign, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(403);
+        HttpRequest own = HttpRequest.newBuilder(URI.create(base + "/api/books")).header("Origin", base).GET().build();
+        assertThat(client.send(own, HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(200);
+        HttpRequest delete = HttpRequest.newBuilder(URI.create(base + "/api/books/delete?name=%D0%91%D1%8E%D0%B4%D0%B6%D0%B5%D1%82"))
+                .header("Origin", "null").POST(HttpRequest.BodyPublishers.noBody()).build();
+        assertThat(client.send(delete, HttpResponse.BodyHandlers.ofString()).statusCode()).as("пісочниця надсилає Origin: null").isEqualTo(403);
+    }
+
+    @Test
+    void aRequestWhoseHostIsNotTheServersOwnAddressIsRefused() throws Exception {
+        for (String host : new String[] {"evil.example", "evil.example:" + server.port(), "127.0.0.1:1"}) {
+            try (java.net.Socket socket = new java.net.Socket("127.0.0.1", server.port())) {
+                socket.getOutputStream().write(("GET /api/books HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n").getBytes());
+                String reply = new String(socket.getInputStream().readAllBytes());
+                assertThat(reply).as(host).startsWith("HTTP/1.1 403");
+            }
+        }
+    }
+
+    @Test
+    void aBodyLargerThanTheLimitIsRefusedWithoutBeingReadIntoMemory() throws Exception {
+        Server small = new Server(new Library(folder), 0, 1024); // малий ліміт: тест швидкий і не залежить від розриву зʼєднання на великому тілі
+        small.start();
+        try {
+            String url = "http://127.0.0.1:" + small.port() + "/api/books";
+            byte[] over = new byte[1025];
+            java.util.Arrays.fill(over, (byte) 'x');
+            assertThat(client.send(HttpRequest.newBuilder(URI.create(url)).POST(HttpRequest.BodyPublishers.ofByteArray(over)).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode()).isEqualTo(413);
+            // тіло рівно на межі доходить до обробника (тут це не JSON, тож відповідь не 413)
+            byte[] edge = new byte[1024];
+            java.util.Arrays.fill(edge, (byte) 'x');
+            assertThat(client.send(HttpRequest.newBuilder(URI.create(url)).POST(HttpRequest.BodyPublishers.ofByteArray(edge)).build(),
+                    HttpResponse.BodyHandlers.ofString()).statusCode()).isNotEqualTo(413);
+        } finally {
+            small.stop();
+        }
+    }
 }
