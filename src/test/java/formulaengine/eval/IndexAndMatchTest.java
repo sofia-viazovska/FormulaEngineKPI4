@@ -45,9 +45,9 @@ class IndexAndMatchTest {
     void indexRoundsFractionalPositionsDown() {
         assertThat(eval("INDEX([.A1:.C3];2.9;1.9)", grid())).isEqualTo("4");
         // дробова частина відкидається ще до перевірки меж: 3,9 у діапазоні з трьох рядків — це рядок 3, а не вихід за межі
-        assertThat(eval("INDEX([.A1:.C3];3.9;3.9)", grid())).isEqualTo(eval("INDEX([.A1:.C3];3;3)", grid())).isNotEqualTo("#REF!");
-        assertThat(eval("INDEX([.A1:.C3];3.5;1)", grid())).isEqualTo(eval("INDEX([.A1:.C3];3;1)", grid())).isNotEqualTo("#REF!");
-        assertThat(eval("INDEX([.A1:.C3];1;3.5)", grid())).isEqualTo(eval("INDEX([.A1:.C3];1;3)", grid())).isNotEqualTo("#REF!");
+        assertThat(eval("INDEX([.A1:.C3];3.9;3.9)", grid())).isEqualTo(eval("INDEX([.A1:.C3];3;3)", grid())).isEqualTo("9");
+        assertThat(eval("INDEX([.A1:.C3];3.5;1)", grid())).isEqualTo(eval("INDEX([.A1:.C3];3;1)", grid())).isEqualTo("7");
+        assertThat(eval("INDEX([.A1:.C3];1;3.5)", grid())).isEqualTo(eval("INDEX([.A1:.C3];1;3)", grid())).isEqualTo("3");
     }
 
     @Test

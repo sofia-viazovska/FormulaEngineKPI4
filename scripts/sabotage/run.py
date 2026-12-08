@@ -97,7 +97,10 @@ def main():
             text = f.read()
         for old, new in sabotage['hunks']:
             if text.count(old) != 1:
-                results[sid] = {'verdict': 'STALE', 'detail': f'the original text occurs {text.count(old)} times'}
+                if sabotage.get('equivalent'):  # кандидат застарів і так позначений: не рахуємо його ні вижилим, ні застарілим
+                    results[sid] = {'verdict': 'EQUIVALENT', 'detail': sabotage['equivalent']}
+                else:
+                    results[sid] = {'verdict': 'STALE', 'detail': f'the original text occurs {text.count(old)} times'}
                 break
             text = text.replace(old, new)
         else:

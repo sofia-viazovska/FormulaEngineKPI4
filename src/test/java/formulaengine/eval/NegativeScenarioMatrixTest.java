@@ -163,9 +163,9 @@ class NegativeScenarioMatrixTest {
 
     /** Агрегат над діапазоном з TRUE, FALSE і 0.6 дорівнює агрегату від самого 0.6: логічні клітинки пропускаються. */
     @ParameterizedTest
-    @org.junit.jupiter.params.provider.ValueSource(strings = {"SUM", "AVERAGE", "MIN", "MAX", "PRODUCT", "MEDIAN", "COUNT"})
-    void aggregatesSkipLogicalCellsReadThroughAReference(String function) {
-        assertThat(eval(function + "([.H1:.H3])", data())).as(function).isEqualTo(eval(function + "(0.6)", data()));
+    @org.junit.jupiter.params.provider.CsvSource({"SUM,0.6", "AVERAGE,0.6", "MIN,0.6", "MAX,0.6", "PRODUCT,0.6", "MEDIAN,0.6", "COUNT,1"})
+    void aggregatesSkipLogicalCellsReadThroughAReference(String function, String expected) {
+        assertThat(eval(function + "([.H1:.H3])", data())).as(function).isEqualTo(eval(function + "(0.6)", data())).isEqualTo(expected);
     }
 
     static Stream<Arguments> errorArguments() {

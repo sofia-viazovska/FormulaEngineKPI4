@@ -301,8 +301,8 @@ class FunctionsTest {
     @Test
     void dateTruncatesFractionsAndAcceptsMonthsAndDaysBeyondTheInt16RangeOfCalc() {
         // LibreOffice читає місяць і день як 16-бітне ціле: 32768 дає помилку, а майже 2 округлює до 2; ми відкидаємо дріб і не обмежуємо
-        assertThat(eval("DATE(2000;1;1.9999999999999998)")).isEqualTo(eval("DATE(2000;1;1)"));
-        assertThat(eval("DATE(2000;0.9999999999999999;1)")).isEqualTo(eval("DATE(2000;0;1)"));
+        assertThat(eval("DATE(2000;1;1.9999999999999998)")).isEqualTo(eval("DATE(2000;1;1)")).isEqualTo("36526");
+        assertThat(eval("DATE(2000;0.9999999999999999;1)")).isEqualTo(eval("DATE(2000;0;1)")).isEqualTo("36495");
         assertThat(eval("DATE(2000;1;32767)")).isEqualTo("69292");
         assertThat(eval("DATE(2000;1;32768)")).isEqualTo("69293");
     }
@@ -481,7 +481,7 @@ class FunctionsTest {
         assertThat(eval("INT(2.9)")).isEqualTo("2");
         assertThat(eval("INT(3000000000000.7)")).as("понад 2^41 підлога точна").isEqualTo("3000000000000");
         assertThat(eval("INT(1E15+0.9999)")).as("понад 2^41 п'ятнадцяти цифр не лишають дробу, підлога точна").isEqualTo("1000000000000001");
-        assertThat(eval("INT(4.35*100)")).as("узгоджено з ROUNDDOWN").isEqualTo(eval("ROUNDDOWN(4.35*100;0)"));
+        assertThat(eval("INT(4.35*100)")).as("узгоджено з ROUNDDOWN").isEqualTo(eval("ROUNDDOWN(4.35*100;0)")).isEqualTo("435");
     }
 
     // DEV-66: додавання, віднімання й множення без «очищення»
@@ -645,7 +645,7 @@ class FunctionsTest {
     void sumproductAddsInTheSameOrderAsSum() {
         MapBook book = MapBook.cells("A1", 1e16, "B1", 1, "A2", -1e16, "B2", 1, "A3", 1, "B3", 1, "A4", 1, "B4", 1,
                 "C1", 1, "C2", 1, "C3", 1, "C4", 1, "D1", 1, "D2", 1, "D3", 1, "D4", 1);
-        assertThat(eval("SUMPRODUCT([.A1:.B4];[.C1:.D4])", book)).isEqualTo(eval("SUM([.A1:.B4])", book));
+        assertThat(eval("SUMPRODUCT([.A1:.B4];[.C1:.D4])", book)).isEqualTo(eval("SUM([.A1:.B4])", book)).isEqualTo("5");
     }
 
     // DEV-76: функції без аргументів, скаляр замість діапазону, текст «TRUE» як число
