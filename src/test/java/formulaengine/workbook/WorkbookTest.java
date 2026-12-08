@@ -834,4 +834,20 @@ class WorkbookTest {
             assertThat(c.getValue("D8")).as("висота вміщується точно").isNotEqualTo(formulaengine.value.ErrorValue.REF);
         }
     }
+
+    // DEV-32: SUMIF і використана область
+    @Test
+    void sumifOverAnEmptySheetWithAnEmptyCriterionIsARefErrorWhenTheSumsStandAtTheEdgeOfTheGrid() {
+        Workbook book = new Workbook();
+        book.addSheet("C"); // порожній аркуш: діапазон умови лежить поза використаною областю
+        Sheet s = book.addSheet("S");
+        s.setCell("XFD1", "=1/0");
+        s.setCell("A1048576", "=1/0");
+        s.setCell("D1", "=SUMIF([C.A1:.B1];\"\";[.XFD1])");
+        s.setCell("D2", "=SUMIF([C.A1:.A2];\"\";[.A1048576])");
+        assertThat(s.getValue("D1")).as("діапазон умови ширший, ніж лишилося місця для сум").isEqualTo(formulaengine.value.ErrorValue.REF);
+        assertThat(s.getValue("D2")).as("діапазон умови вищий, ніж лишилося місця для сум").isEqualTo(formulaengine.value.ErrorValue.REF);
+        s.setCell("D3", "=SUMIF([C.A1:.A1];\"\";[.XFD1])");
+        assertThat(s.getValue("D3")).as("одна клітинка вміщується: помилка сум доходить до результату").isEqualTo(formulaengine.value.ErrorValue.DIV0);
+    }
 }

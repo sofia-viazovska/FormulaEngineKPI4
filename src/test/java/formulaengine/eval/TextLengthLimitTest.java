@@ -282,4 +282,14 @@ class TextLengthLimitTest {
         assertThat(evaluateOver(longReplacement, "LEN(SUBSTITUTE(\"aaa\";\"a\";[.A1];3))")).isEqualTo(ErrorValue.VALUE);
         assertThat(evaluateOver(longReplacement, "LEN(SUBSTITUTE(\"aaa\";\"b\";[.A1]))")).isEqualTo(new NumberValue(3));
     }
+
+    // DEV-53, DEV-59: введений текст довший за ліміт, а результат заміни коротший: попередній підрахунок не вправі відхилити коректне
+    @Test
+    void substituteThatShrinksATypedTextBelowTheLimitIsAccepted() {
+        String typed = "a".repeat(50_000);
+        assertThat(evaluateOver(typed, "LEN(SUBSTITUTE([.A1];\"a\";\"\"))")).isEqualTo(new NumberValue(0));
+        assertThat(evaluateOver(typed, "LEN(SUBSTITUTE([.A1];\"aa\";\"\"))")).isEqualTo(new NumberValue(0));
+        assertThat(evaluateOver(typed + "b", "LEN(SUBSTITUTE([.A1];\"a\";\"\"))")).isEqualTo(new NumberValue(1));
+        assertThat(evaluateOver("ab".repeat(30_000), "LEN(SUBSTITUTE([.A1];\"ab\";\"c\"))")).isEqualTo(new NumberValue(30_000));
+    }
 }

@@ -633,12 +633,14 @@ class MutationLifecycleTest {
     }
 
     @Test
-    void anEmptyTransactionTracesNothingEvenWhenTheBookHasFormulas() {
-        s.setCell("A1", "=1");
+    void anEmptyTransactionRecalculatesNothingEvenWhenTheBookHasForcedFormulas() {
+        s.setCell("A1", "==1"); // перераховується щоразу, коли щось змінилося
         int[] calls = {0};
         book.setTrace((cell, circular) -> calls[0]++);
         book.transaction("nothing", () -> { });
-        assertThat(calls[0]).isZero();
+        assertThat(calls[0]).as("порожня транзакція нічого не змінила").isZero();
+        s.setCell("B1", "5");
+        assertThat(calls[0]).as("а справжня зміна перераховує і примусову формулу").isEqualTo(1);
     }
 
     @Test

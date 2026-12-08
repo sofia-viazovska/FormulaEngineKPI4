@@ -200,4 +200,26 @@ class LibreRoundingTest {
         assertThat(LibreRounding.roundNumber(2.1, 308, Mode.CORRECTED)).isEqualTo(2.1);
         assertThat(LibreRounding.roundNumber(2.1, 309, Mode.CORRECTED)).isEqualTo(2.1);
     }
+
+    @Test
+    void roundingAnIntegerToZeroDigitsLeavesItAloneEvenAboveTheFifteenthDigit() {
+        // ціле до нуля знаків лишається собою (мутація, що пропускає це правило, дає те саме: x + 0,5 має не більш ніж 11 дробових бітів,
+        // тож наближення його не чіпає; тест фіксує поведінку, а не вбиває мутанта)
+        assertThat(LibreRounding.roundNumber(1234567890123456.0, 0, Mode.CORRECTED)).isEqualTo(1234567890123456.0);
+        assertThat(LibreRounding.round(1234567890123456.0, 0, Mode.CORRECTED)).isEqualTo(1234567890123456.0);
+        assertThat(LibreRounding.round(4503599627370495.0, 0, Mode.CORRECTED)).isEqualTo(4503599627370495.0);
+    }
+
+    @Test
+    void aProductFromTwoToThePowerFiftyTwoIsNotRoundedAgain() {
+        // 71726170116355,11 × 100 = 7172617011635511 (непарне): додавання 0,5 округлилося б до парного 7172617011635512
+        assertThat(LibreRounding.round(71726170116355.11, 2, Mode.CORRECTED)).isEqualTo(71726170116355.11);
+        assertThat(LibreRounding.round(859655383579257.5, 1, Mode.CORRECTED)).isEqualTo(859655383579257.5);
+    }
+
+    @Test
+    void roundingZeroToNegativeDigitsGivesPositiveZero() {
+        assertThat(Double.doubleToRawLongBits(LibreRounding.round(0.0, -1, Mode.CORRECTED))).isZero();
+        assertThat(Double.doubleToRawLongBits(LibreRounding.round(0.0, -1, Mode.UP))).isZero();
+    }
 }
