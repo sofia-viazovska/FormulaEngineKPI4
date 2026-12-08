@@ -32,13 +32,26 @@ public final class AtomicFile {
         void writeTo(OutputStream out) throws IOException;
     }
 
+    private static final int MAX_LINK_HOPS = 40;
+
+    /** Скидання вмісту файлу на диск; окремий тип, щоб тест бачив, що воно викликається до підміни й з метаданими. */
+    @FunctionalInterface
+    interface Forcer {
+        void force(FileChannel channel, boolean metadata) throws IOException;
+    }
+
     private AtomicFile() {
     }
 
     public static void write(Path requested, Writer writer) throws IOException {
-        Path target = Files.exists(requested) ? requested.toRealPath() : requested.toAbsolutePath();
+        write(requested, writer, FileChannel::force);
+    }
+
+    static void write(Path requested, Writer writer, Forcer forcer) throws IOException {
+        Path target = resolve(requested);
         Set<PosixFilePermission> permissions = existingPermissions(target);
-        Path temporary = target.resolveSibling(target.getFileName() + "." + UUID.randomUUID() + ".tmp");
+        // ім'я тимчасового файлу не містить імені цілі: інакше ціль із довгим іменем (понад 214 байтів) не збереглася б
+        Path temporary = target.resolveSibling("." + UUID.randomUUID() + ".tmp");
         Files.createFile(temporary);
         try {
             if (permissions != null) {
@@ -48,13 +61,28 @@ public final class AtomicFile {
                     OutputStream out = java.nio.channels.Channels.newOutputStream(channel)) {
                 writer.writeTo(out);
                 out.flush();
-                channel.force(true);
+                forcer.force(channel, true);
             }
             move(temporary, target);
         } catch (IOException | RuntimeException | Error failure) {
             Files.deleteIfExists(temporary);
             throw failure;
         }
+    }
+
+    /**
+     * Куди справді писати: символьне посилання розкривається, навіть якщо його ціль ще не існує (тоді створюється
+     * вона, а посилання лишається посиланням).
+     */
+    private static Path resolve(Path requested) throws IOException {
+        Path path = requested.toAbsolutePath();
+        for (int hops = 0; Files.isSymbolicLink(path); hops++) {
+            if (hops >= MAX_LINK_HOPS) {
+                throw new IOException("too many levels of symbolic links: " + requested);
+            }
+            path = path.resolveSibling(Files.readSymbolicLink(path));
+        }
+        return Files.exists(path) ? path.toRealPath() : path;
     }
 
     /** Права наявного файлу або {@code null}, якщо файлу немає чи файлова система не знає POSIX-прав. */

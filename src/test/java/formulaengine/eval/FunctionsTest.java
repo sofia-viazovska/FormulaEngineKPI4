@@ -286,6 +286,16 @@ class FunctionsTest {
     }
 
     // DEV-20: DATE
+    @Test
+    void dateTruncatesFractionsAndAcceptsMonthsAndDaysBeyondTheInt16RangeOfCalc() {
+        // LibreOffice читає місяць і день як 16-бітне ціле: 32768 дає помилку, а майже 2 округлює до 2; ми відкидаємо дріб і не обмежуємо
+        assertThat(eval("DATE(2000;1;1.9999999999999998)")).isEqualTo(eval("DATE(2000;1;1)"));
+        assertThat(eval("DATE(2000;0.9999999999999999;1)")).isEqualTo(eval("DATE(2000;0;1)"));
+        assertThat(eval("DATE(2000;1;32767)")).isEqualTo("69292");
+        assertThat(eval("DATE(2000;1;32768)")).isEqualTo("69293");
+    }
+
+    // DEV-20: DATE
     // DEV-43: DATE з роком понад 9999
     @Test
     void textFunctionsCountCodePointsNotChars() {
@@ -705,6 +715,28 @@ class FunctionsTest {
         assertThat(eval("INDEX([.A1:.A2];0)", book)).isEqualTo("#VALUE!");
     }
 
+    // DEV-61: нуль як «увесь рядок (стовпець)» діє лише на нуль: інші індекси поза діапазоном однієї клітинки — #REF!
+    @Test
+    void indexOutsideASingleCellRangeIsARefErrorAndOnlyZeroMeansTheWholeRowOrColumn() {
+        MapBook book = MapBook.cells("A1", 7);
+        assertThat(eval("INDEX([.A1:.A1];2;1)", book)).isEqualTo("#REF!");
+        assertThat(eval("INDEX([.A1:.A1];1;2)", book)).isEqualTo("#REF!");
+        assertThat(eval("INDEX([.A1:.A1];2;0)", book)).isEqualTo("#REF!");
+        assertThat(eval("INDEX([.A1:.A1];0;2)", book)).isEqualTo("#REF!");
+        assertThat(eval("INDEX([.A1:.A1];2)", book)).isEqualTo("#REF!");
+        assertThat(eval("INDEX([.A1:.A1];1;1)", book)).isEqualTo("7");
+    }
+
+    @Test
+    void matchWalksAHorizontalRangeToItsLastColumn() {
+        MapBook book = MapBook.cells("A1", 1, "B1", 2);
+        assertThat(eval("MATCH(2;[.A1:.B1];0)", book)).isEqualTo("2");
+        assertThat(eval("MATCH(1;[.A1:.B1];0)", book)).isEqualTo("1");
+        assertThat(eval("MATCH(2;[.A1:.B1];1)", book)).isEqualTo("2");
+        assertThat(eval("MATCH(3;[.A1:.B1];0)", book)).isEqualTo("#N/A");
+        assertThat(eval("MATCH(2;[.A1:.D1];0)", book)).isEqualTo("2"); // діапазон ширший за використану область
+    }
+
     // DEV-47: пошук і критерії теж порівнюють числа точно (LibreOffice — наближено)
     @Test
     void numbersInLookupsAndCriteriaAreComparedExactlyNotApproximately() {
@@ -724,5 +756,7 @@ class FunctionsTest {
         assertThat(eval("FIND(\"x\";\"😀😀\";4)")).isEqualTo("#VALUE!");
         assertThat(eval("FIND(\"😀\";\"😀😀\";2)")).isEqualTo("2");
         assertThat(eval("FIND(\"x\";\"😀😀\";2)")).isEqualTo("#VALUE!");
+        assertThat(eval("FIND(\"\";\"😀\";2)")).as("порожній зразок за кінцем тексту").isEqualTo("#VALUE!");
+        assertThat(eval("FIND(\"\";\"😀\";1)")).isEqualTo("1");
     }
 }

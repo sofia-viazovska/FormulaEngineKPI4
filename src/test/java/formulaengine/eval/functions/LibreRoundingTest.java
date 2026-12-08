@@ -50,6 +50,38 @@ class LibreRoundingTest {
     }
 
     @Test
+    void approxEqualMeasuresTheThresholdFromTheSmallerNumberInEitherOrder() {
+        // порог рахується від меншого: від більшого він був би майже втричі ширший, і ці числа вважалися б рівними
+        assertThat(LibreRounding.approxEqual(10.000000000000034, 9.999999999999993)).isFalse();
+        assertThat(LibreRounding.approxEqual(9.999999999999993, 10.000000000000034)).isFalse();
+        assertThat(LibreRounding.approxEqual(100.00000000000027, 99.99999999999979)).isFalse();
+        assertThat(LibreRounding.approxEqual(99.99999999999979, 100.00000000000027)).isFalse();
+    }
+
+    @Test
+    void approxEqualUsesTheDecimalOrderOfMagnitudeRoundedDownAlsoBelowOne() {
+        // порядок 0,5 — це 10^-1, а не 10^0: поріг півцифри 15-го розряду тут 5E-16, і дві частини порога не збігаються
+        assertThat(LibreRounding.approxEqual(0.500000000000005, 0.5)).isFalse();
+        assertThat(LibreRounding.approxEqual(0.5, 0.500000000000005)).isFalse();
+        assertThat(LibreRounding.mod(0.500000000000005, 0.5)).isEqualTo(4.9960036108132044E-15);
+    }
+
+    @Test
+    void approxValueOfAPowerOfTwoIsItselfAtTheBoundaryOfTheFractionalBitsRule() {
+        // 2^-11 має 11 дробових бітів і лишається як є, 2^-12 має 12 і проходить округлення, але це 12 значущих цифр: теж без змін
+        assertThat(LibreRounding.approxValue(0x1p-11)).isEqualTo(0x1p-11);
+        assertThat(LibreRounding.approxValue(0x1p-12)).isEqualTo(0x1p-12);
+        // 2^-30 має 21 значущу цифру: округлюється до 15
+        assertThat(LibreRounding.approxValue(0x1p-30)).isEqualTo(9.31322574615479E-10);
+    }
+
+    @Test
+    void theNumberOfDigitsIsReadAsTheLibreOfficeApproximateFloorOfTheArgument() {
+        assertThat(LibreRounding.roundNumber(1.25, 0.9999999999999999, Mode.CORRECTED)).isEqualTo(1.3);
+        assertThat(LibreRounding.roundNumber(1.25, -0.9999999999999999, Mode.CORRECTED)).isEqualTo(0.0);
+    }
+
+    @Test
     void approxEqualAllowsTheLastFourMantissaBitsAndHalfOfTheFifteenthDigit() {
         assertThat(LibreRounding.approxEqual(1.0, 1.0)).isTrue();
         assertThat(LibreRounding.approxEqual(0.1 + 0.2, 0.3)).isTrue();

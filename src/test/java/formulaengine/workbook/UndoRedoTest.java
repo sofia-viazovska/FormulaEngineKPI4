@@ -340,6 +340,7 @@ class UndoRedoTest {
     }
 
     /** Якщо збій слухача розкидає й обробник збоїв, подія, що стояла в черзі, не дістається наступній мутації. */
+    // DEV-28: Збій і виклики слухача
     @Test
     void anEventLeftInTheQueueByAThrowingFailureHandlerIsDroppedNotRedelivered() {
         List<ChangeSet> received = new ArrayList<>();
@@ -360,6 +361,23 @@ class UndoRedoTest {
         assertThat(s.setCell("A3", "3").isAccepted()).isTrue();
         assertThat(received).hasSize(1);
         assertThat(received.get(0).toString()).contains("A3").doesNotContain("A2");
+    }
+
+    /** DEV-28: якщо обробник збоїв теж кидає виняток, решта слухачів усе одно отримує подію, а виняток іде викликачу. */
+    // DEV-28: Збій і виклики слухача
+    @Test
+    void aThrowingFailureHandlerStillLetsTheRemainingListenersReceiveTheEvent() {
+        book.setListenerFailureHandler(failure -> {
+            throw new UnsupportedOperationException("handler");
+        });
+        book.subscribe(changes -> {
+            throw new IllegalStateException("bad listener");
+        });
+        int[] counter = {0};
+        book.subscribe(changes -> counter[0]++);
+        assertThatThrownBy(() -> s.setCell("F1", "2")).isInstanceOf(UnsupportedOperationException.class);
+        assertThat(counter[0]).isEqualTo(1);
+        assertThat(s.getValue("F1")).isEqualTo(num(2));
     }
 
     /** Без обробника збій слухача не губиться мовчки: книга пише його в журнал з рівнем WARNING. */

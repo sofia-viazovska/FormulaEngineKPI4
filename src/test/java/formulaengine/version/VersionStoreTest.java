@@ -98,6 +98,17 @@ class VersionStoreTest {
         assertThat(store.list().get(0).cellCount()).isEqualTo(1);
     }
 
+    // DEV-34: Що зберігає версія
+    @Test
+    void aCellWhoseTextIsOnlyWhitespaceIsStillACell() {
+        VersionStore store = new VersionStore(5);
+        store.save("v", state("S!A1", " ", "S!A2", "\u2003"));
+        assertThat(store.stateOf(new VersionId(1))).containsEntry(key("S", "A1"), " ").containsEntry(key("S", "A2"), "\u2003");
+        store.save("w", state("S!A1", " ", "S!A2", "x"));
+        assertThat(store.stateOf(new VersionId(2))).containsEntry(key("S", "A1"), " ").containsEntry(key("S", "A2"), "x");
+        assertThat(store.list().get(0).cellCount()).isEqualTo(2);
+    }
+
     @Test
     void listReportsIdsNamesAndSizesInSaveOrder() {
         VersionStore store = new VersionStore(5);
@@ -118,6 +129,7 @@ class VersionStoreTest {
         assertThat(store.list()).hasSize(2);
         assertThatThrownBy(() -> store.save("", state())).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> store.save("  \t", state())).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> store.save("\u2003", state())).as("пробіл Unicode, який trim() не прибирає").isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> store.save(null, state())).isInstanceOf(NullPointerException.class);
         assertThat(store.list()).hasSize(2);
     }

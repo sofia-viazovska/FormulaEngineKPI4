@@ -654,12 +654,25 @@ public final class Workbook {
         try {
             while (!outbox.isEmpty()) {
                 ChangeSet next = outbox.poll();
+                RuntimeException handlerFailure = null;
                 for (ChangeListener listener : List.copyOf(listeners)) {
                     try {
                         listener.changed(next);
                     } catch (RuntimeException failure) {
-                        listenerFailures.accept(failure);
+                        try {
+                            listenerFailures.accept(failure);
+                        } catch (RuntimeException fromHandler) {
+                            // обробник збоїв теж кинув: решта слухачів усе одно отримує цю подію (DEV-28), виняток іде викликачу після неї
+                            if (handlerFailure == null) {
+                                handlerFailure = fromHandler;
+                            } else {
+                                handlerFailure.addSuppressed(fromHandler);
+                            }
+                        }
                     }
+                }
+                if (handlerFailure != null) {
+                    throw handlerFailure; // події, що стоять у черзі, відкидаються (finally)
                 }
             }
         } finally {

@@ -193,4 +193,89 @@ class AtomicSaveTest {
         sample("1").saveToFile(saved);
         assertThat(Files.getPosixFilePermissions(saved)).isEqualTo(Files.getPosixFilePermissions(plain));
     }
+
+    // DEV-55: Збереження файлу: модель збою
+    @Test
+    void savingThroughADanglingSymbolicLinkCreatesTheTargetAndKeepsTheLink() throws IOException {
+        Path wanted = dir.resolve("wanted.json");
+        Path link = dir.resolve("saved.json");
+        try {
+            Files.createSymbolicLink(link, wanted);
+        } catch (UnsupportedOperationException | IOException cannotLink) {
+            assumeTrue(false, "символьні посилання недоступні");
+        }
+        sample("1").saveToFile(link);
+        assertThat(Files.isSymbolicLink(link)).isTrue();
+        assertThat(Files.readString(wanted)).contains("\"1\"");
+    }
+
+    // DEV-55: Збереження файлу: модель збою
+    @Test
+    void aChainOfSymbolicLinksIsFollowedAndALoopIsAnError() throws IOException {
+        Path real = dir.resolve("real.json");
+        Path middle = dir.resolve("middle.json");
+        Path outer = dir.resolve("outer.json");
+        Path loopA = dir.resolve("a.json");
+        Path loopB = dir.resolve("b.json");
+        try {
+            Files.createSymbolicLink(middle, real);
+            Files.createSymbolicLink(outer, middle);
+            Files.createSymbolicLink(loopA, loopB);
+            Files.createSymbolicLink(loopB, loopA);
+        } catch (UnsupportedOperationException | IOException cannotLink) {
+            assumeTrue(false, "символьні посилання недоступні");
+        }
+        sample("1").saveToFile(outer);
+        assertThat(Files.readString(real)).contains("\"1\"");
+        assertThatThrownBy(() -> sample("1").saveToFile(loopA)).isInstanceOf(IOException.class);
+    }
+
+    // DEV-55: Збереження файлу: модель збою
+    @Test
+    void aTargetWithTheLongestNameTheFileSystemAllowsCanBeSaved() throws IOException {
+        Path file = dir.resolve("x".repeat(255));
+        try {
+            Files.createFile(file);
+        } catch (IOException tooLong) {
+            assumeTrue(false, "файлова система не приймає імен у 255 байтів");
+        }
+        sample("1").saveToFile(file);
+        assertThat(Files.readString(file)).contains("\"1\"");
+        assertThat(filesInDirectory()).containsExactly(file.getFileName().toString());
+    }
+
+    @Test
+    void savingInsideATransactionIsRefusedBeforeAnyFileWorkEvenForAMissingDirectory() {
+        Workbook book = sample("1");
+        Path file = dir.resolve("missing").resolve("book.json");
+        assertThatThrownBy(() -> book.transaction("t", () -> {
+            try {
+                book.saveToFile(file);
+            } catch (IOException e) {
+                throw new AssertionError(e);
+            }
+        })).isInstanceOf(IllegalStateException.class);
+    }
+
+    // DEV-55: Збереження файлу: модель збою
+    @Test
+    void contentIsForcedToDiskWithItsMetadataBeforeTheTargetIsReplaced() throws IOException {
+        Path file = dir.resolve("book.json");
+        Files.writeString(file, "old");
+        List<String> seen = new java.util.ArrayList<>();
+        AtomicFile.write(file, out -> out.write("new".getBytes()), (channel, metadata) -> {
+            seen.add("metadata=" + metadata + " target=" + readUnchecked(file) + " temporary=" + channel.size());
+            channel.force(metadata);
+        });
+        assertThat(seen).containsExactly("metadata=true target=old temporary=3");
+        assertThat(Files.readString(file)).isEqualTo("new");
+    }
+
+    private static String readUnchecked(Path file) {
+        try {
+            return Files.readString(file);
+        } catch (IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
 }

@@ -45,6 +45,7 @@ class ReferenceParsingTest {
         assertThat(ast("[Лист1.A1]")).isEqualTo(cellRef("Лист1", 1, 1));
         assertThat(ast("[_a1.A1]")).isEqualTo(cellRef("_a1", 1, 1));
         assertThat(ast("['a.b'.A1]")).isEqualTo(cellRef("a.b", 1, 1));
+        assertThat(ast("[' '.A1]")).as("назва аркуша з самих пробілів у лапках — назва як усяка інша").isEqualTo(cellRef(" ", 1, 1));
         assertThat(ast("['a]b'.A1]")).isEqualTo(cellRef("a]b", 1, 1));
     }
 

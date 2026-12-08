@@ -59,7 +59,7 @@ final class KnownDivergences {
         }
         // DEV-39: ми віддаємо першу зліва з кількох помилок, MOD у LibreOffice перевіряє дільник першим
         if (mismatch.ours() instanceof ErrorValue && mismatch.theirs() instanceof Observed.Error theirs && theirs.literal().startsWith("#")
-                && closure.contains("MOD(")) {
+                && closure.contains("MOD(") && divisorErrorEqualsTheirs(mismatch, closure)) {
             return Optional.of("DEV-39");
         }
         // DEV-46: LibreOffice розрізняє регістр у порівнянні тексту
@@ -94,6 +94,75 @@ final class KnownDivergences {
             return Math.abs(number.value() - bool.number()) <= 1e-13 * Math.max(1.0, Math.abs(bool.number())); // число, оформлене як логічне
         }
         return DifferentialTest.agree(mine, mismatch.theirs());
+    }
+
+    /**
+     * Перевірка, а не віра: DEV-39 каже, що {@code MOD} у LibreOffice перевіряє дільник першим. Тож розбіжність пояснена
+     * лише тоді, коли для якогось {@code MOD(} наш рушій, обчисливши його частини окремо, бачить обидві сторони:
+     * дільник ({@code MOD(1; дільник)}: помилка дільника або {@code #DIV/0!} для нуля) дає саме помилку LibreOffice,
+     * а число ({@code MOD(число; 1)}) дає саме нашу помилку. Розбіжність, у якої помилка LibreOffice не береться з дільника, лишається непоясненою.
+     */
+    static boolean divisorErrorEqualsTheirs(DifferentialTest.Mismatch mismatch, String closure) {
+        int from = 0;
+        while ((from = closure.indexOf("MOD(", from)) >= 0) {
+            from += "MOD(".length();
+            String number = argument(closure, from, 0);
+            String divisor = argument(closure, from, 1);
+            if (number == null || divisor == null) {
+                continue;
+            }
+            // дільник першим: його помилка (або #DIV/0! для нуля) — те, що дає LibreOffice; число першим — те, що даємо ми
+            if (errorOf(mismatch, "=MOD(1;" + divisor + ")") instanceof ErrorValue theirsSide
+                    && DifferentialTest.agree(theirsSide, mismatch.theirs())
+                    && errorOf(mismatch, "=MOD(" + number + ";1)") instanceof ErrorValue oursSide
+                    && oursSide.equals(mismatch.ours())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Наш результат формули, дописаної в кінець сценарію. */
+    private static Value errorOf(DifferentialTest.Mismatch mismatch, String formula) {
+        java.util.List<String> formulas = new java.util.ArrayList<>(mismatch.scenario().formulas());
+        formulas.add(formula);
+        Scenario probe = new Scenario(mismatch.scenario().name(), mismatch.scenario().data(), formulas);
+        return DifferentialTest.ourBook(probe, false).sheet(probe.name()).getValue(probe.formulaAddress(formulas.size() - 1));
+    }
+
+    /** Другий аргумент виклику, чий список аргументів починається в {@code start}; {@code null}, якщо його немає. */
+    static String secondArgument(String text, int start) {
+        return argument(text, start, 1);
+    }
+
+    /** Аргумент виклику з номером {@code index} (з нуля), чий список аргументів починається в {@code start}; {@code null}, якщо його немає. */
+    static String argument(String text, int start, int index) {
+        int depth = 0;
+        int current = 0;
+        int argumentStart = start;
+        boolean quoted = false;
+        for (int i = start; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '"') {
+                quoted = !quoted;
+            } else if (quoted) {
+                continue;
+            } else if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                if (depth == 0) {
+                    return current == index ? text.substring(argumentStart, i) : null;
+                }
+                depth--;
+            } else if (c == ';' && depth == 0) {
+                if (current == index) {
+                    return text.substring(argumentStart, i);
+                }
+                current++;
+                argumentStart = i + 1;
+            }
+        }
+        return null;
     }
 
     private static final Pattern CELLS = Pattern.compile("\\[\\.([A-Z])(\\d+)(?::\\.([A-Z])(\\d+))?\\]");
