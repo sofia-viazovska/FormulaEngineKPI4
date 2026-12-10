@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import formulaengine.differential.LibreOffice.Observed;
 import formulaengine.value.ErrorValue;
+import formulaengine.value.NumberValue;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
@@ -76,5 +77,52 @@ class KnownDivergencesTest {
         assertThat(KnownDivergences.explain(mismatch("=MIN(1;\"abc\")", ErrorValue.VALUE, "Err:504"))).contains("DEV-36");
         assertThat(KnownDivergences.explain(mismatch("=MIN(1;2)", ErrorValue.VALUE, "Err:504"))).isEmpty();
         assertThat(KnownDivergences.explain(mismatch("=(-8)^(1/3)", ErrorValue.NUM, "Err:502"))).contains("DEV-36");
+    }
+
+    private static DifferentialTest.Mismatch random(String formula, formulaengine.value.Value ours, Observed theirs) {
+        Scenario scenario = new Scenario("R", Map.of("A1", "5", "A2", "=1/0", "A3", "text"), List.of(formula));
+        return new DifferentialTest.Mismatch(scenario, "E1", formula, ours, theirs);
+    }
+
+    // DEV-39: Кілька помилок у аргументах
+    @Test
+    void anotherErrorOfTheSameFormulaIsExplainedByTheOrderOfErrorsOnlyWhenItIsAnErrorOfSomePart() {
+        String formula = "=SUM(1/0;SQRT(-1))";
+        assertThat(KnownDivergences.explain(random(formula, ErrorValue.DIV0, new Observed.Error("#NUM!")))).contains("DEV-39");
+        assertThat(KnownDivergences.explain(random(formula, ErrorValue.DIV0, new Observed.Error("#REF!")))).isEmpty();
+        assertThat(KnownDivergences.explain(random("=SUM(1/0;1)", ErrorValue.DIV0, new Observed.Error("#NUM!")))).isEmpty();
+    }
+
+    // DEV-51: MEDIAN без чисел
+    @Test
+    void medianWithoutNumbersIsExplainedOnlyWhenThereAreNoNumbers() {
+        assertThat(KnownDivergences.explain(random("=MEDIAN([.A3:.A3])", ErrorValue.NUM, new Observed.Error("#VALUE!")))).contains("DEV-51");
+        assertThat(KnownDivergences.explain(random("=MEDIAN([.A1:.A1])", ErrorValue.NUM, new Observed.Error("#VALUE!")))).isEmpty();
+    }
+
+    // DEV-42: довжина числа як тексту
+    @Test
+    void theLengthOfANumberWrittenAsTextIsExplainedOnlyByTheFifteenDigitRounding() {
+        String formula = "=LEN(\"\"&SQRT(2.5))"; // 1.5811388300841898 (18) проти 1.58113883008419 (16)
+        assertThat(KnownDivergences.explain(random(formula, new NumberValue(18), new Observed.Num(16)))).contains("DEV-42");
+        assertThat(KnownDivergences.explain(random(formula, new NumberValue(18), new Observed.Num(17)))).isEmpty();
+    }
+
+    // DEV-80: формула-посилання на порожню клітинку
+    @Test
+    void anEmptyCellRuleNeedsAPureReferenceFormulaToACellThatReallyIsEmpty() {
+        Scenario scenario = new Scenario("R", Map.of("A1", "5"), List.of("=[.B2]", "=[.E1]>=\"\"", "=[.A1]", "=[.E3]>=\"\""));
+        var viaEmpty = new DifferentialTest.Mismatch(scenario, "E2", "=[.E1]>=\"\"", formulaengine.value.LogicalValue.FALSE, new Observed.Bool(1));
+        assertThat(KnownDivergences.explain(viaEmpty)).contains("DEV-80");
+        var viaData = new DifferentialTest.Mismatch(scenario, "E4", "=[.E3]>=\"\"", formulaengine.value.LogicalValue.FALSE, new Observed.Bool(1));
+        assertThat(KnownDivergences.explain(viaData)).isEmpty(); // E3 — формула =[.A1] на клітинку з даними
+    }
+
+    // DEV-42 у склеєному тексті
+    @Test
+    void concatenatedNumbersAreComparedByDigitsRoundedToTheirLength() {
+        assertThat(KnownDivergences.sameDigitsRoundedTo("hello-2.55.0249999999999995", "hello-2.55.025")).isTrue();
+        assertThat(KnownDivergences.sameDigitsRoundedTo("hello-2.55.0249999999999995", "hello-2.55.026")).isFalse();
+        assertThat(KnownDivergences.sameDigitsRoundedTo("abc1", "abd1")).isFalse();
     }
 }

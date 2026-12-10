@@ -178,11 +178,11 @@ class DifferentialTest {
 
     @Test
     void randomFormulasAgreeWithLibreOffice() throws IOException, InterruptedException {
-        run("D-02", new CorpusGenerator(20261115L).scenarios(40, 40), false);
+        run("D-02", new CorpusGenerator(Long.getLong("formulaengine.seed", 20261115L)).scenarios(40, 40), false);
     }
 
     @Test
     void formulasRecalculatedAfterEditsAgreeWithLibreOffice() throws IOException, InterruptedException {
-        run("D-03", new CorpusGenerator(20261116L).scenarios(40, 40), true);
+        run("D-03", new CorpusGenerator(Long.getLong("formulaengine.seed", 20261115L) + 1).scenarios(40, 40), true);
     }
 }

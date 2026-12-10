@@ -78,4 +78,34 @@ class ReadmeMetricsTest {
         assertThat(mentions).isGreaterThanOrEqualTo(3);
         assertThat(Files.readString(ROOT.resolve("docs/metrics.md"))).contains("| Разом (`src/main/java`) | " + total + " |");
     }
+
+    private static int maxNumber(String text, String prefix) {
+        Matcher m = Pattern.compile("^\\| " + prefix + "-(\\d+)", Pattern.MULTILINE).matcher(text);
+        int max = 0;
+        while (m.find()) {
+            max = Math.max(max, Integer.parseInt(m.group(1)));
+        }
+        return max;
+    }
+
+    @Test
+    void theRangesOfIdentifiersInTheReadmeMatchTheDeviationsAndTheCatalogue() throws IOException {
+        String readme = Files.readString(ROOT.resolve("README.md"));
+        String deviations = Files.readString(ROOT.resolve("docs/deviations.md"));
+        String catalogue = Files.readString(ROOT.resolve("docs/test-catalog.md"));
+        assertThat(readme).contains("DEV-01…DEV-" + maxNumber(deviations, "DEV"));
+        assertThat(readme).contains("DEV-36…DEV-" + maxNumber(deviations, "DEV"));
+        assertThat(readme).contains(String.format("U-01…U-%02d", maxNumber(catalogue, "U")));
+        assertThat(readme).contains(String.format("G-01…G-%02d", maxNumber(catalogue, "G")));
+        assertThat(readme).doesNotContain("DEV-01…DEV-" + (maxNumber(deviations, "DEV") - 1) + ")");
+    }
+
+    @Test
+    void theNumberOfHandPickedFormulasInTheReadmeMatchesTheCatalogue() throws IOException {
+        String readme = Files.readString(ROOT.resolve("README.md"));
+        Matcher catalogue = Pattern.compile("^\\| D-01 \\| L3 \\| (\\d+) ", Pattern.MULTILINE)
+                .matcher(Files.readString(ROOT.resolve("docs/test-catalog.md")));
+        assertThat(catalogue.find()).isTrue();
+        assertThat(readme).contains(catalogue.group(1) + " підібран");
+    }
 }

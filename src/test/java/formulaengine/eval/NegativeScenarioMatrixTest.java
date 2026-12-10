@@ -218,7 +218,13 @@ class NegativeScenarioMatrixTest {
                 int arguments = Math.max(spec.min(), position + 1);
                 switch (kind) {
                     case NUMBER, LOGICAL -> cases.add(Arguments.of(call(spec, arguments, position, "\"abc\""), "#VALUE!"));
-                    case RANGE -> cases.add(Arguments.of(call(spec, arguments, position, "5"), "#VALUE!"));
+                    case RANGE -> {
+                        cases.add(Arguments.of(call(spec, arguments, position, "5"), "#VALUE!"));
+                        if (position < spec.min()) {
+                            // пропущений обов'язковий аргумент у позиції діапазону, напр. VLOOKUP(1;;2): не скаляр і не діапазон (R12, знахідка 4)
+                            cases.add(Arguments.of(call(spec, arguments, position, ""), "#VALUE!"));
+                        }
+                    }
                     default -> { }
                 }
                 if (!spec.variadic() && (kind == Kind.NUMBER || kind == Kind.TEXT || kind == Kind.LOGICAL)) {

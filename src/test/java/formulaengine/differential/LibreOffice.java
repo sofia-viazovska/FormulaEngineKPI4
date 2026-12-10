@@ -46,7 +46,9 @@ final class LibreOffice {
             + " xmlns:text=\"urn:oasis:names:tc:opendocument:xmlns:text:1.0\""
             + " xmlns:of=\"urn:oasis:names:tc:opendocument:xmlns:of:1.2\""
             + " office:version=\"1.3\" office:mimetype=\"application/vnd.oasis.opendocument.spreadsheet\">"
-            + "<office:body><office:spreadsheet>\n";
+            + "<office:body><office:spreadsheet>"
+            // DEV-17: критерій — звичайний текст; без цього LibreOffice читає "a.c" чи "ab*" як регулярний вираз
+            + "<table:calculation-settings table:use-wildcards=\"false\" table:use-regular-expressions=\"false\"/>\n";
 
     private static final String ODF_TAIL = "</office:spreadsheet></office:body></office:document>\n";
 
@@ -266,7 +268,11 @@ final class LibreOffice {
         if (!m.matches()) {
             throw new IllegalArgumentException("unexpected date: " + date);
         }
-        LocalDate day = LocalDate.of(Integer.parseInt(m.group(1)), Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)));
+        int year = Integer.parseInt(m.group(1));
+        if (year < 0) {
+            year++; // xsd:date не має року 0 (−0001 — 1 р. до н. е.), а ISO-8601 у java.time має (0 — 1 р. до н. е.)
+        }
+        LocalDate day = LocalDate.of(year, Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3)));
         double serial = ChronoUnit.DAYS.between(LocalDate.of(1899, 12, 30), day);
         if (m.group(4) != null) {
             serial += java.time.LocalTime.parse(m.group(4)).toNanoOfDay() / 86_400_000_000_000.0;
