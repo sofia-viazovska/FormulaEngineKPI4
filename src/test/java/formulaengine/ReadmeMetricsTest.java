@@ -108,4 +108,19 @@ class ReadmeMetricsTest {
         assertThat(catalogue.find()).isTrue();
         assertThat(readme).contains(catalogue.group(1) + " підібран");
     }
+
+    @Test
+    void theTestCountAndCoverageInTheReadmeTableMatchTheMetricsFile() throws IOException {
+        String readme = Files.readString(ROOT.resolve("README.md"));
+        String metrics = Files.readString(ROOT.resolve("docs/metrics.md"));
+        Matcher tests = Pattern.compile("^(\\d+) за Surefire", Pattern.MULTILINE).matcher(metrics);
+        assertThat(tests.find()).isTrue();
+        assertThat(readme).contains("| Тести | 821 | " + tests.group(1) + " |");
+        Matcher branches = Pattern.compile("Гілки: (\\d+) з (\\d+) \\(([\\d,]+) %\\)").matcher(metrics);
+        assertThat(branches.find()).isTrue();
+        assertThat(readme).contains("| " + branches.group(3) + " % (" + branches.group(1) + " з " + branches.group(2) + ") |");
+        Matcher mutants = Pattern.compile("разом \\d+, ([\\d,]+) %\\), SURVIVED (\\d+)").matcher(metrics);
+        assertThat(mutants.find()).isTrue();
+        assertThat(readme).contains(mutants.group(1) + " % (").contains("вижило " + mutants.group(2) + ", усі розібрані");
+    }
 }

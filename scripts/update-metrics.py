@@ -119,6 +119,35 @@ def package_rows(readme):
     return re.findall(r"^\| ((?:`[a-z.]+`(?:, )?)+) \|.*\| (\d+) \|$", readme, re.M)
 
 
+DISCRETIONARY = {"Json.java", "WorkbookCodec.java", "AtomicFile.java"}
+
+
+def core_split():
+    """Ядро без файлів «на розсуд» і без типів-даних (інтерфейси, записи, enum, винятки). Фасади не виключено: це верхня оцінка."""
+    core = discretionary = 0
+    for dirpath, _, files in os.walk(os.path.join(ROOT, "src/main/java")):
+        for name in files:
+            if not name.endswith(".java"):
+                continue
+            path = os.path.join(dirpath, name)
+            lines = sum(1 for l in open(path, encoding="utf-8") if l.strip() and not l.strip().startswith(("//", "/*", "*")))
+            if name in DISCRETIONARY:
+                discretionary += lines
+                continue
+            text = open(path, encoding="utf-8").read()
+            decl = re.search(r"^(?:public\s+|final\s+|abstract\s+|sealed\s+)*(class|interface|record|enum)\s+\w+(.*)", text, re.M)
+            is_exception = "Exception" in name or bool(decl and "extends" in decl.group(2) and "Exception" in decl.group(2))
+            if (decl and decl.group(1) in ("interface", "record", "enum")) or is_exception:
+                continue
+            core += lines
+    return core, discretionary
+
+
+def set_row(readme, label, value):
+    """Остання клітинка рядка таблиці «Показник | У відгуку | Зараз», що починається з label."""
+    return re.sub(rf"^(\| {re.escape(label)} \|[^|]*\| )[^|\n]*( \|)$", lambda m: m.group(1) + value + m.group(2), readme, flags=re.M)
+
+
 def main():
     out = []
     now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
@@ -185,6 +214,16 @@ def main():
     readme = re.sub(r"^(\| Разом \| \| )\d+( \|)$", rf"\g<1>{total_loc}\2", readme, flags=re.M)
     readme = re.sub(r"(Увесь `src/main/java`[^|\n]*?— )\d+( рядок)", rf"\g<1>{total_loc}\2", readme)
     readme = re.sub(r"^(\| Увесь `src/main/java` \| \d+ \| )\d+( \|)$", rf"\g<1>{total_loc}\2", readme, flags=re.M)
+    core, discretionary = core_split()
+    readme = set_row(readme, "Ядро за класифікацією відгуку: лише «ядро»", f"≈ {core} (без файлів «на розсуд» і типів-даних)")
+    readme = set_row(readme, "Ядро за класифікацією відгуку: разом із файлами «на розсуд»", f"≈ {core + discretionary}")
+    readme = set_row(readme, "Тести", str(count))
+    if cov:
+        readme = set_row(readme, "Покриття гілок", f"{percent(bc, bc + bm)} % ({bc} з {bc + bm})".replace(".", ","))
+    if mutations:
+        readme = set_row(readme, "Мутаційне тестування (PIT, STRONGER)",
+                         f"{percent(detected, total)} % ({detected} з {total}), вижило {counts['SURVIVED']}, усі розібрані".replace(".", ","))
+    out.append(f"Ядро (оцінка за типом оголошення): {core} рядків; разом із файлами «на розсуд» ({discretionary}): {core + discretionary}.\n")
     open(readme_path, "w", encoding="utf-8").write(readme)
 
     with open(os.path.join(ROOT, "docs/metrics.md"), "w", encoding="utf-8") as f:

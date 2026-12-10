@@ -7,9 +7,9 @@
 з `target/pit-reports/mutations.xml`; вручну їх не правлять. Скрипт також перевіряє, що кожен вцілілий мутант згаданий у цьому документі.
 
 <!-- metrics:begin -->
-Звіт PIT від 2026-12-10 18:45.
+Звіт PIT від 2026-12-10 20:29.
 
-Мутантів 2993: KILLED 2934, TIMED_OUT 25, MEMORY_ERROR 2 (виявлено 2961, 98,93 %), **SURVIVED 32**, NO_COVERAGE 0, RUN_ERROR 0.
+Мутантів 2993: KILLED 2933, TIMED_OUT 25, MEMORY_ERROR 3 (виявлено 2961, 98,93 %), **SURVIVED 32**, NO_COVERAGE 0, RUN_ERROR 0.
 
 Кожен вцілілий мутант цього звіту названий у документі.
 <!-- metrics:end -->
