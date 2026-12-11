@@ -35,6 +35,19 @@ class OperatorsTest {
                 .put("Data", "A1", 100);
     }
 
+    /** Відсоток і унарний мінус зберігають знак (рецензія: без LibreOffice ці рядки нічим не перевірялися). */
+    @ParameterizedTest(name = "{0} = {1} при A1 = -5")
+    @CsvSource(delimiter = '|', textBlock = """
+            [.A1]%        | -0.05
+            -[.A1]%       | 0.05
+            -5%           | -0.05
+            (-5)%         | -0.05
+            [.A1]%%       | -0.0005
+            """)
+    void percentKeepsTheSignOfItsOperand(String formula, String expected) {
+        assertThat(eval(formula, MapBook.cells("A1", -5))).isEqualTo(expected);
+    }
+
     // DEV-13: 0^0 = 1, 0^-1 = #DIV/0!
     // DEV-44: степені: від'ємна основа з дробовим степенем — #NUM!
     @ParameterizedTest(name = "{0} = {1}")

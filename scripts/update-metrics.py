@@ -223,6 +223,12 @@ def main():
     if mutations:
         readme = set_row(readme, "Мутаційне тестування (PIT, STRONGER)",
                          f"{percent(detected, total)} % ({detected} з {total}), вижило {counts['SURVIVED']}, усі розібрані".replace(".", ","))
+    # речення «Показники» вгорі README: число тестів, покриття й PIT (раніше воно відставало від таблиці на одиницю)
+    readme = re.sub(r"\d+ тест, покриття гілок", f"{count} тест, покриття гілок", readme)
+    if cov:
+        readme = re.sub(r"(покриття гілок )[\d,]+( %)", rf"\g<1>{percent(bc, bc + bm)}\2".replace(".", ","), readme, count=1)
+    if mutations:
+        readme = re.sub(r"(, PIT )[\d,]+( % \(мутатори)", rf"\g<1>{percent(detected, total)}\2".replace(".", ","), readme, count=1)
     out.append(f"Ядро (оцінка за типом оголошення): {core} рядків; разом із файлами «на розсуд» ({discretionary}): {core + discretionary}.\n")
     open(readme_path, "w", encoding="utf-8").write(readme)
 

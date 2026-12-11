@@ -116,6 +116,15 @@ class ReadmeMetricsTest {
         Matcher tests = Pattern.compile("^(\\d+) за Surefire", Pattern.MULTILINE).matcher(metrics);
         assertThat(tests.find()).isTrue();
         assertThat(readme).contains("| Тести | 821 | " + tests.group(1) + " |");
+        Matcher mentions = Pattern.compile("(\\d+) тест(?:ів|и)?[,. ]").matcher(readme);
+        int found = 0;
+        while (mentions.find()) {
+            if (mentions.group(1).length() >= 4) { // «7302 тести»: лише згадки загальної кількості
+                found++;
+                assertThat(mentions.group(1)).as("кількість тестів у README: %s", mentions.group()).isEqualTo(tests.group(1));
+            }
+        }
+        assertThat(found).as("згадок загальної кількості тестів у README").isGreaterThanOrEqualTo(1);
         Matcher branches = Pattern.compile("Гілки: (\\d+) з (\\d+) \\(([\\d,]+) %\\)").matcher(metrics);
         assertThat(branches.find()).isTrue();
         assertThat(readme).contains("| " + branches.group(3) + " % (" + branches.group(1) + " з " + branches.group(2) + ") |");

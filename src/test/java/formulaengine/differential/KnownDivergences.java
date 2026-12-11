@@ -82,17 +82,15 @@ final class KnownDivergences {
         if (readsEmptyCellThroughAFormula(mismatch, closure)) {
             return Optional.of("DEV-80");
         }
-        // DEV-46: LibreOffice розрізняє регістр у порівнянні тексту
-        // регістр у порівнянні може обрати іншу гілку IF, тож результат буває будь-якого типу
-        if ((mismatch.ours() instanceof LogicalValue && (mismatch.theirs() instanceof Observed.Bool || mismatch.theirs() instanceof Observed.Error)
-                || closure.contains("IF("))
-                && comparesCaseFoldedText(inlined(mismatch))) { // лише порівняння з UPPER/LOWER як операндом, а не будь-який логічний результат
+        // DEV-46: LibreOffice розрізняє регістр у порівнянні тексту; пояснено лише тоді, коли порівняння з урахуванням регістру
+        // (EXACT) чи інша гілка IF у нашому рушії дають саме те, що LibreOffice
+        if (comparesCaseFoldedText(inlined(mismatch)) && reproducedWithCaseSensitiveComparison(mismatch)) {
             return Optional.of("DEV-46");
         }
         // DEV-42: число як текст — ми пишемо найкоротший запис, що читається назад, LibreOffice округлює до 15 цифр
         if (mismatch.ours() instanceof TextValue ours && mismatch.theirs() instanceof Observed.Text theirs
                 && (roundedTo15Digits(ours.value()).equals(roundedTo15Digits(theirs.value())) || sameDigitsRoundedTo(ours.value(), theirs.value())
-                        || reproducedWithFifteenDigitReferences(mismatch))) {
+                        || reproducedWithFifteenDigitReferences(mismatch) || reproducedAsConcatenationOfFifteenDigitNumbers(mismatch))) {
             return Optional.of("DEV-42");
         }
         return Optional.empty();
@@ -471,22 +469,58 @@ final class KnownDivergences {
                 && ours.value() != theirs.value();
     }
 
-    private static final Pattern PURE_REFERENCE = Pattern.compile("(?:^| )=\\[\\.([A-Z]+[0-9]+)\\](?= |$)");
+    private static final Pattern PURE_REFERENCE = Pattern.compile("^=\\[\\.([A-Z]+[0-9]+)\\]$");
 
-    /** DEV-80: у ланцюжку є формула {@code =[.X]}, де {@code X} — порожня клітинка (ні даних, ні формули). */
+    /**
+     * DEV-80: LibreOffice зберігає результат {@code =[.X]} над порожньою {@code X} «порожнім», а ми — числом 0. Розбіжність пояснена
+     * лише тоді, коли наш рушій, у якого такі формули замінено прямим посиланням на порожню клітинку (так їх читає LibreOffice),
+     * дає саме значення LibreOffice. Сама формула {@code =[.X]} пояснена, якщо ми дали 0, а вони — порожнє.
+     */
     static boolean readsEmptyCellThroughAFormula(DifferentialTest.Mismatch mismatch, String closure) {
-        Matcher m = PURE_REFERENCE.matcher(closure);
-        Set<String> formulaCells = new java.util.HashSet<>();
-        for (int i = 0; i < mismatch.scenario().formulas().size(); i++) {
-            formulaCells.add(mismatch.scenario().formulaAddress(i));
-        }
-        while (m.find()) {
-            String address = m.group(1);
-            if (!mismatch.scenario().data().containsKey(address) && !formulaCells.contains(address)) {
-                return true;
+        Scenario scenario = mismatch.scenario();
+        java.util.List<String> formulas = new java.util.ArrayList<>(scenario.formulas());
+        boolean replaced = false;
+        for (int pass = 0; pass < 6; pass++) {
+            Set<String> formulaCells = new java.util.HashSet<>();
+            for (int i = 0; i < formulas.size(); i++) {
+                formulaCells.add(scenario.formulaAddress(i));
+            }
+            Map<String, String> aliases = new java.util.HashMap<>(); // адреса формули -> порожня клітинка, яку вона читає
+            for (int i = 0; i < formulas.size(); i++) {
+                Matcher m = PURE_REFERENCE.matcher(formulas.get(i));
+                if (m.find() && !scenario.data().containsKey(m.group(1)) && !formulaCells.contains(m.group(1))) {
+                    aliases.put(scenario.formulaAddress(i), m.group(1));
+                }
+            }
+            boolean changed = false;
+            for (int i = 0; i < formulas.size(); i++) {
+                String formula = formulas.get(i);
+                if (aliases.containsKey(scenario.formulaAddress(i))) {
+                    continue;
+                }
+                for (Map.Entry<String, String> alias : aliases.entrySet()) {
+                    String reference = "[." + alias.getKey() + "]";
+                    if (formula.contains(reference)) {
+                        formula = formula.replace(reference, "[." + alias.getValue() + "]");
+                        changed = true;
+                    }
+                }
+                formulas.set(i, formula);
+            }
+            replaced |= changed;
+            if (aliases.containsKey(mismatch.address())) {
+                return mismatch.ours() instanceof NumberValue n && n.value() == 0 && mismatch.theirs() instanceof Observed.Empty;
+            }
+            if (!changed) {
+                break;
             }
         }
-        return false;
+        if (!replaced) {
+            return false;
+        }
+        Scenario probe = new Scenario(scenario.name(), scenario.data(), formulas);
+        Value mine = DifferentialTest.ourBook(probe, false).sheet(probe.name()).getValue(mismatch.address());
+        return DifferentialTest.agree(mine, mismatch.theirs());
     }
 
     /**
@@ -505,6 +539,130 @@ final class KnownDivergences {
         String rounded = new BigDecimal(o).round(new MathContext(t.length())).toBigInteger().toString();
         String expected = rounded.length() > t.length() ? rounded.substring(0, t.length()) : rounded;
         return t.replaceAll("0+$", "").equals(expected.replaceAll("0+$", ""));
+    }
+
+    /**
+     * DEV-46 як перевірка: LibreOffice порівнює текст з урахуванням регістру. Тож розбіжність пояснена, якщо вся формула — порівняння
+     * {@code a=b} чи {@code a<>b}, і наш рушій із {@code EXACT(a;b)} (для {@code <>} — її запереченням через {@code IF}) дає значення LibreOffice, або вся
+     * формула — {@code IF(c;x;y)}, а LibreOffice дав значення гілки, яку ми не вибрали (ми вибрали іншу). Решта форм не прощається.
+     */
+    static boolean reproducedWithCaseSensitiveComparison(DifferentialTest.Mismatch mismatch) {
+        String formula = mismatch.formula();
+        String text = formula.substring(1).strip();
+        while (text.startsWith("(") && matchingClose(text, 0) == text.length() - 1) {
+            text = text.substring(1, text.length() - 1).strip(); // ((a)<>b) — те саме порівняння в дужках
+        }
+        String bare = withoutLiterals(text);
+        int split = -1;
+        boolean notEqual = false;
+        int depth = 0;
+        for (int i = 0; i < bare.length() && split < 0; i++) {
+            char c = bare.charAt(i);
+            if (c == '(') {
+                depth++;
+            } else if (c == ')') {
+                depth--;
+            } else if (depth == 0 && c == '=' && (i == 0 || "<>".indexOf(bare.charAt(i - 1)) < 0)) {
+                split = i;
+            } else if (depth == 0 && c == '<' && i + 1 < bare.length() && bare.charAt(i + 1) == '>') {
+                split = i;
+                notEqual = true;
+            }
+        }
+        if (split > 0) {
+            int cut = literalAwareIndex(text, bare, split);
+            String left = text.substring(0, cut);
+            String right = text.substring(cut + (notEqual ? 2 : 1));
+            String exact = "EXACT(" + left + ";" + right + ")";
+            return DifferentialTest.agree(errorOf(mismatch, "=" + (notEqual ? "IF(" + exact + ";FALSE();TRUE())" : exact)), mismatch.theirs());
+        }
+        if (text.startsWith("IF(") && text.endsWith(")")) {
+            String whenTrue = argument(text, 3, 1);
+            String whenFalse = argument(text, 3, 2);
+            if (whenTrue == null || whenFalse == null) {
+                return false;
+            }
+            Value first = errorOf(mismatch, "=" + whenTrue);
+            Value second = errorOf(mismatch, "=" + whenFalse);
+            boolean oursIsTrueBranch = first.equals(mismatch.ours());
+            boolean oursIsFalseBranch = second.equals(mismatch.ours());
+            return oursIsTrueBranch && !oursIsFalseBranch && DifferentialTest.agree(second, mismatch.theirs())
+                    || oursIsFalseBranch && !oursIsTrueBranch && DifferentialTest.agree(first, mismatch.theirs());
+        }
+        return false;
+    }
+
+    /** Позиція в тексті з літералами, що відповідає позиції {@code index} у тексті, де літерали спрощено до {@code ""}. */
+    private static int literalAwareIndex(String text, String bare, int index) {
+        int t = 0;
+        int b = 0;
+        while (b < index) {
+            if (text.charAt(t) == '"') {
+                t = text.indexOf('"', t + 1) + 1;
+                b += 2;
+            } else {
+                t++;
+                b++;
+            }
+        }
+        return t;
+    }
+
+    /**
+     * DEV-42 у склеєному тексті, де числа в рядку не відокремити цифрами: LibreOffice округлює до 15 цифр кожне число окремо, а не
+     * склеєний рядок. Тож формулу з {@code &} розбирають на операнди (вкладені дужки теж), кожен рахує наш рушій, число пишеться
+     * з 15 значущими цифрами, а склеєний рядок має дорівнювати тексту LibreOffice.
+     */
+    static boolean reproducedAsConcatenationOfFifteenDigitNumbers(DifferentialTest.Mismatch mismatch) {
+        if (!(mismatch.theirs() instanceof Observed.Text theirs) || mismatch.formula().indexOf('&') < 0) {
+            return false;
+        }
+        String joined = concatenatedWithFifteenDigits(mismatch, mismatch.formula().substring(1));
+        return joined != null && joined.equals(theirs.value());
+    }
+
+    private static String concatenatedWithFifteenDigits(DifferentialTest.Mismatch mismatch, String expression) {
+        String text = expression.strip();
+        while (text.startsWith("(") && matchingClose(text, 0) == text.length() - 1) {
+            text = text.substring(1, text.length() - 1).strip();
+        }
+        java.util.List<String> parts = new java.util.ArrayList<>();
+        int depth = 0;
+        int from = 0;
+        boolean quoted = false;
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '"') {
+                quoted = !quoted;
+            } else if (!quoted && (c == '(' || c == '[')) {
+                depth++;
+            } else if (!quoted && (c == ')' || c == ']')) {
+                depth--;
+            } else if (!quoted && depth == 0 && c == '&') {
+                parts.add(text.substring(from, i));
+                from = i + 1;
+            }
+        }
+        if (!parts.isEmpty()) {
+            parts.add(text.substring(from));
+            StringBuilder out = new StringBuilder();
+            for (String part : parts) {
+                String piece = concatenatedWithFifteenDigits(mismatch, part);
+                if (piece == null) {
+                    return null;
+                }
+                out.append(piece);
+            }
+            return out.toString();
+        }
+        Value value = errorOf(mismatch, "=" + text);
+        if (value instanceof TextValue t) {
+            return t.value();
+        }
+        if (value instanceof NumberValue n && Double.isFinite(n.value())) {
+            return new BigDecimal(n.value()).round(new MathContext(15)).stripTrailingZeros().toPlainString();
+        }
+        return null;
     }
 
     /** Формула, у якій посилання на формули сценарію (до глибини 6) замінено їхнім текстом у дужках: UPPER з іншої клітинки стає частиною операнда. */

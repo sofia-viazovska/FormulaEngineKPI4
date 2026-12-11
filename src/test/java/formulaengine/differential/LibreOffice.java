@@ -126,7 +126,7 @@ final class LibreOffice {
      * Порівняння має бути однаковим на будь-якій машині, а LibreOffice бере десяткову крапку, імена {@code TRUE}/{@code FALSE}
      * і розбір умов {@code SUMIF} з локалі системи (в українській це кома). Тому профіль задає локаль en-US явно.
      */
-    private static void forceEnglishLocale(Path profile) throws IOException {
+    static void forceEnglishLocale(Path profile) throws IOException {
         Path user = profile.resolve("user");
         Files.createDirectories(user);
         Files.writeString(user.resolve("registrymodifications.xcu"), """
@@ -135,6 +135,7 @@ final class LibreOffice {
                 xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
                 <item oor:path="/org.openoffice.Setup/L10N"><prop oor:name="ooSetupSystemLocale" oor:op="fuse"><value>en-US</value></prop></item>
                 <item oor:path="/org.openoffice.Setup/L10N"><prop oor:name="ooLocale" oor:op="fuse"><value>en-US</value></prop></item>
+                <item oor:path="/org.openoffice.Office.Linguistic/General"><prop oor:name="UILocale" oor:op="fuse"><value>en-US</value></prop></item>
                 </oor:items>
                 """, StandardCharsets.UTF_8);
     }

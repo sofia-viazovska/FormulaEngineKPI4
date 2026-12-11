@@ -118,6 +118,56 @@ class KnownDivergencesTest {
         assertThat(KnownDivergences.explain(viaData)).isEmpty(); // E3 — формула =[.A1] на клітинку з даними
     }
 
+    // DEV-80: значення рушія перевіряється, а не прощається за шаблоном формули (рецензія, знахідка 2)
+    @Test
+    void theEmptyCellRuleForgivesOnlyTheValueTheEmptyReadingGives() {
+        Scenario scenario = new Scenario("R", Map.of("A1", "5"), List.of("=[.B2]", "=[.E1]&\"x\"", "=[.E1]+2"));
+        var text = new DifferentialTest.Mismatch(scenario, "E2", "=[.E1]&\"x\"", new formulaengine.value.TextValue("0x"), new Observed.Text("x"));
+        assertThat(KnownDivergences.explain(text)).contains("DEV-80");
+        // хибні значення тієї самої форми: порожня клітинка дала б "x" або 2, а не те, що в LibreOffice
+        var wrongText = new DifferentialTest.Mismatch(scenario, "E2", "=[.E1]&\"x\"", new formulaengine.value.TextValue("0x"), new Observed.Text("abc"));
+        assertThat(KnownDivergences.explain(wrongText)).isEmpty();
+        var wrongNumber = new DifferentialTest.Mismatch(scenario, "E3", "=[.E1]+2", new NumberValue(99), new Observed.Num(3));
+        assertThat(KnownDivergences.explain(wrongNumber)).isEmpty();
+        var wrongError = new DifferentialTest.Mismatch(scenario, "E3", "=[.E1]+2", new NumberValue(2), new Observed.Error("#N/A"));
+        assertThat(KnownDivergences.explain(wrongError)).isEmpty();
+        // сама формула =[.B2]: у нас 0, у LibreOffice порожньо; будь-що інше не пояснюється
+        var itself = new DifferentialTest.Mismatch(scenario, "E1", "=[.B2]", new NumberValue(0), new Observed.Empty());
+        assertThat(KnownDivergences.explain(itself)).contains("DEV-80");
+        var itselfWrong = new DifferentialTest.Mismatch(scenario, "E1", "=[.B2]", new NumberValue(7), new Observed.Empty());
+        assertThat(KnownDivergences.explain(itselfWrong)).isEmpty();
+    }
+
+    // DEV-46: значення рушія перевіряється порівнянням з урахуванням регістру (рецензія, знахідка 2)
+    @Test
+    void theCaseRuleForgivesOnlyTheValueACaseSensitiveComparisonGives() {
+        Scenario scenario = new Scenario("R", Map.of("A1", "x"), List.of("=IF(UPPER([.A1])=\"x\";7;5)", "=UPPER([.A1])=\"x\"", "=UPPER([.A1])<>\"x\""));
+        String branch = "=IF(UPPER([.A1])=\"x\";7;5)";
+        // ми вибрали гілку 7, LibreOffice (регістр має значення) — гілку 5
+        var viaBranch = new DifferentialTest.Mismatch(scenario, "E1", branch, new NumberValue(7), new Observed.Num(5));
+        assertThat(KnownDivergences.explain(viaBranch)).contains("DEV-46");
+        // значення, якого немає в жодній гілці, не прощається
+        assertThat(KnownDivergences.explain(new DifferentialTest.Mismatch(scenario, "E1", branch, new NumberValue(7), new Observed.Num(6)))).isEmpty();
+        assertThat(KnownDivergences.explain(new DifferentialTest.Mismatch(scenario, "E1", branch, new NumberValue(7), new Observed.Text("abc")))).isEmpty();
+        var comparison = new DifferentialTest.Mismatch(scenario, "E2", "=UPPER([.A1])=\"x\"", formulaengine.value.LogicalValue.TRUE, new Observed.Bool(0));
+        assertThat(KnownDivergences.explain(comparison)).contains("DEV-46");
+        // EXACT("X";"x") — FALSE, а не TRUE: протилежне значення не пояснюється
+        assertThat(KnownDivergences.explain(new DifferentialTest.Mismatch(scenario, "E2", "=UPPER([.A1])=\"x\"",
+                formulaengine.value.LogicalValue.FALSE, new Observed.Bool(1)))).isEmpty();
+        var notEqual = new DifferentialTest.Mismatch(scenario, "E3", "=UPPER([.A1])<>\"x\"", formulaengine.value.LogicalValue.FALSE, new Observed.Bool(1));
+        assertThat(KnownDivergences.explain(notEqual)).contains("DEV-46");
+    }
+
+    // DEV-42: кожне число в склеєному тексті округлюється до 15 цифр окремо (seed 123456789012, R6!E25)
+    @Test
+    void eachNumberInAConcatenationIsRoundedToFifteenDigitsOnItsOwn() {
+        String formula = "=((\"abc\"&2.5)&SQRT(2))&2";
+        String ours = "abc2.51.41421356237309512"; // 17 цифр у SQRT(2), потім «2»
+        var m = (java.util.function.Function<String, DifferentialTest.Mismatch>) theirs -> random(formula, new formulaengine.value.TextValue(ours), new Observed.Text(theirs));
+        assertThat(KnownDivergences.explain(m.apply("abc2.51.41421356237312"))).contains("DEV-42");
+        assertThat(KnownDivergences.explain(m.apply("abc2.51.41421356237313"))).isEmpty();
+    }
+
     // DEV-42 у склеєному тексті
     @Test
     void concatenatedNumbersAreComparedByDigitsRoundedToTheirLength() {

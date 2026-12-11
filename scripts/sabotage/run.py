@@ -25,6 +25,7 @@ import subprocess
 import sys
 import time
 
+META_TESTS = {'ReadmeMetricsTest', 'TraceabilityTest'}
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
 
@@ -44,6 +45,10 @@ def run_tests(work, timeout, online, select=None):
     if 'COMPILATION ERROR' in output:
         return 'INVALID', 'compilation error', []
     failed = sorted(set(re.findall(r'\[ERROR\]\s+(\w+)\.(\w+)', output)))
+    # ReadmeMetricsTest і TraceabilityTest звіряють документацію з кодом (рядки, ідентифікатори), а не поведінку: саботаж, що лише
+    # змінив число рядків, ними «ловиться» без жодної перевірки результату, тож таке падіння не рахується спійманим
+    if failed and all(cls in META_TESTS for cls, _ in failed):
+        return 'SURVIVED', 'упав лише тест документації', []
     return 'CAUGHT', '', [f'{cls}.{method}' for cls, method in failed][:5]
 
 

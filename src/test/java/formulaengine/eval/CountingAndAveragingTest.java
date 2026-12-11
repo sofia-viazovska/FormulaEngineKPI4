@@ -98,6 +98,15 @@ class CountingAndAveragingTest {
     }
 
     @Test
+    void averageifSkipsAnEmptyCellInTheValueRangeInsteadOfCountingItAsZero() {
+        // умова виконується в трьох рядках, але порожня клітинка C2 не береться до знаменника: (10 + 30) / 2, а не / 3
+        MapBook book = MapBook.cells("A1", 1, "A2", 1, "A3", 1, "C1", 10, "C3", 30);
+        assertThat(eval("AVERAGEIF([.A1:.A3];1;[.C1:.C3])", book)).isEqualTo("20");
+        // усі відповідні клітинки сум порожні: нічого усереднювати
+        assertThat(eval("AVERAGEIF([.A1:.A3];1;[.C4:.C6])", book)).isEqualTo("#DIV/0!");
+    }
+
+    @Test
     void averageifPropagatesAnErrorInAMatchedValueCell() {
         MapBook book = MapBook.cells("A1", 1, "A2", 1, "C1", 10, "C2", ErrorValue.DIV0);
         assertThat(eval("AVERAGEIF([.A1:.A2];1;[.C1:.C2])", book)).isEqualTo("#DIV/0!");
